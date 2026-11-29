@@ -1,0 +1,438 @@
+/* Rede do Campo · Sistema de Comissões — versão 1 */
+(function () {
+'use strict';
+const CFG = window.APP_CONFIG || {};
+const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY);
+const $app = document.getElementById('app');
+const S = { session: null, me: null, mes: null, unidades: [] };
+
+/* ---------------- utilidades ---------------- */
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const brl = (n) => 'R$ ' + fmt.format(Number(n) || 0);
+const num2 = (n) => (n == null || n === '' ? '' : fmt.format(Number(n)));
+function parseNum(s) {
+  if (s == null) return null;
+  s = String(s).trim().replace(/[R$\s]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  const n = Number(s);
+  return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN;
+}
+const pctN = (v, m) => (m > 0 ? (v / m) * 100 : null);
+const chipPct = (p) => (p == null ? '<span class="chip cinza">—</span>' : `<span class="chip ${p >= 100 ? 'ok' : 'al'}">${Math.round(p)}%</span>`);
+const barra = (p) => `<div class="barra ${p != null && p < 100 ? 'baixo' : ''}"><i style="width:${Math.max(0, Math.min(100, p || 0))}%"></i></div>`;
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const mesLabel = (m) => { const [y, mo] = m.split('-'); return MESES[+mo - 1].replace(/^./, (c) => c.toUpperCase()) + '/' + y; };
+const mesCurto = (m) => { const [y, mo] = m.split('-'); return MESES[+mo - 1].slice(0, 3) + '/' + y; };
+function addMes(m, d) { const [y, mo] = m.split('-').map(Number); const dt = new Date(Date.UTC(y, mo - 1 + d, 1)); return dt.toISOString().slice(0, 10); }
+function mesAtual() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; }
+function fimMes(m) { return addMes(m, 1) > m ? new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10) : m; }
+function quintoDiaUtil(m) { // 5º dia útil do mês seguinte (seg–sex; feriados: ajustar manualmente)
+  const [y, mo] = addMes(m, 1).split('-').map(Number); let d = 1, c = 0;
+  while (true) { const dt = new Date(Date.UTC(y, mo - 1, d)); const w = dt.getUTCDay(); if (w > 0 && w < 6) { c++; if (c === 5) return dt.toISOString().slice(0, 10); } d++; }
+}
+const dataBR = (d) => (d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : '—');
+const nomeUnid = (id) => (S.unidades.find((u) => u.id === id) || {}).nome || '—';
+const curtoUnid = (id) => (id === 'ita' ? 'Itanhandu' : id === 'pa' ? 'Pouso Alto' : '—');
+function toast(msg, ms = 2600) { const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), ms); }
+function erro(e) { console.error(e); toast('Erro: ' + (e && (e.message || e.error_description) || e), 5000); }
+async function q(p) { const { data, error } = await p; if (error) throw error; return data; }
+try { const m = localStorage.getItem('mes'); if (m && /^\d{4}-\d{2}-01$/.test(m)) S.mes = m; } catch (e) {}
+if (!S.mes) S.mes = mesAtual();
+function setMes(m) { S.mes = m; try { localStorage.setItem('mes', m); } catch (e) {} render(); }
+
+const I = {
+  home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', plus: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18 14.8c2 .7 3.2 2.5 3.5 5.2"/>',
+  shop: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 01-6 0 3 3 0 01-6 0 3 3 0 01-6 0V9z"/><path d="M5 13v7h14v-7"/>', coin: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/>',
+  logout: '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/>', lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>', target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>',
+};
+const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
+
+/* ---------------- dados ---------------- */
+const D = {
+  async unidades() { if (!S.unidades.length) S.unidades = await q(sb.from('unidades').select('*').order('id')); return S.unidades; },
+  pessoas: () => q(sb.from('pessoas').select('*').order('nome')),
+  lanc: (mes) => q(sb.from('lancamentos').select('*').eq('mes', mes)),
+  lancMeses: (meses) => q(sb.from('lancamentos').select('*').in('mes', meses)),
+  meus: () => q(sb.from('lancamentos').select('*').eq('pessoa', S.me.id).order('mes', { ascending: false }).limit(12)),
+  async mes(mes) { const r = await q(sb.from('meses').select('*').eq('mes', mes)); return r[0] || { mes, status: 'aberto', prazo: null, versao: 1 }; },
+  metasLoja: (mes) => q(sb.from('metas_loja').select('*').eq('mes', mes)),
+  resumo: (mes) => q(sb.rpc('resumo_unidades', { p_mes: mes })),
+  geral: (mes) => q(sb.rpc('comissao_geral', { p_mes: mes })),
+  pagamentos: (mes) => q(sb.from('pagamentos').select('*').eq('mes', mes)),
+  alteracoes: () => q(sb.from('alteracoes').select('*').order('em', { ascending: false }).limit(15)),
+};
+// média dos últimos 3 meses fechados/lançados antes de "mes", usando só os meses que existem
+function medias(hist, mes) {
+  const prev = [addMes(mes, -1), addMes(mes, -2), addMes(mes, -3)]; const out = {};
+  for (const l of hist) { if (!prev.includes(l.mes) || l.vendido == null) continue; (out[l.pessoa] = out[l.pessoa] || []).push(Number(l.vendido)); }
+  const r = {}; for (const k in out) r[k] = { media: out[k].reduce((a, b) => a + b, 0) / out[k].length, meses: out[k].length }; return r;
+}
+const ativoNoMes = (p, mes) => p.ativo && (!p.inicio || p.inicio <= fimMes(mes));
+
+/* ---------------- estrutura ---------------- */
+function menu() {
+  const me = S.me; const it = [];
+  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas']);
+  else if (me.is_financeiro) it.push(['pagar', 'coin', 'Comissões a pagar', 'A pagar']);
+  if (!me.is_admin && (me.is_vendedor || Number(me.pct_geral) > 0)) it.push(['meu', 'home', 'Meu painel', 'Início']);
+  return it;
+}
+function rotaPadrao() { const m = menu(); return m.length ? m[0][0] : 'sem-acesso'; }
+function shell(rota, html) {
+  const it = menu(); const me = S.me; const ini = esc((me.nome || '?').trim().slice(0, 1).toUpperCase());
+  const papel = me.is_admin ? 'Administrador' : me.is_financeiro ? 'Financeiro' : me.is_vendedor ? 'Vendedor' : 'Colaborador';
+  const side = it.map(([r, i, l]) => `<a href="#/${r}" class="${r === rota ? 'on' : ''}">${ic(i)}<span>${l}</span></a>`).join('');
+  const mob = it.filter((x) => x[0] !== 'pagar' || !me.is_admin).slice(0, 5).map(([r, i, , c]) => `<a href="#/${r}" class="${r === rota ? 'on' : ''}"><span class="i">${ic(i, 22)}</span>${c}</a>`).join('');
+  $app.innerHTML = `<div class="shell">
+<header class="mtop"><img src="assets/simbolo.png" alt="Rede do Campo"><div style="display:flex;align-items:center;gap:6px"><span class="avatar" title="${esc(me.nome)}">${ini}</span><button class="icon-btn" data-sair aria-label="Sair">${ic('logout')}</button></div></header>
+<aside class="side"><div class="logo"><img src="assets/logo.png" alt="Rede do Campo · Trato Bom"></div><div class="rot">Comissões</div><nav>${side}</nav>
+<div class="eu"><span class="avatar">${ini}</span><div class="nm">${esc(me.nome)}<small>${papel}</small></div><button class="icon-btn" data-sair aria-label="Sair" style="color:#B8D4B9">${ic('logout', 18)}</button></div></aside>
+<main class="main"><div class="wrap">${html}</div></main>
+${it.length > 1 ? `<nav class="mnav" aria-label="Menu">${mob}</nav>` : ''}</div>`;
+  $app.querySelectorAll('[data-sair]').forEach((b) => (b.onclick = async () => { await sb.auth.signOut(); }));
+}
+function topo(t, sub, extra = '', comMes = true) {
+  return `<div class="topo"><div><h1>${t}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="acoes">${comMes ? `<label class="campo" style="flex-direction:row;align-items:center;gap:8px"><span class="desk" style="font-weight:600;color:var(--suave)">Mês</span><input class="inp" type="month" id="sel-mes" value="${S.mes.slice(0, 7)}" style="width:auto"></label>` : ''}${extra}</div></div>`;
+}
+function ligaMes() { const el = document.getElementById('sel-mes'); if (el) el.onchange = () => el.value && setMes(el.value + '-01'); }
+const statusChip = (m) => (m.status === 'fechado' ? `<span class="chip cinza">${ic('lock', 13)} Fechado</span>` : '<span class="chip al">Em aberto</span>');
+
+/* ---------------- telas ---------------- */
+async function vLogin(modo) {
+  const rec = modo === 'recuperar'; const cad = modo === 'cadastro';
+  $app.innerHTML = `<div class="login">
+<section class="login-hero"><div class="txt"><small>Sistema interno · Comissões</small><h2>Suas vendas e comissões, de onde você estiver.</h2><p>Acompanhe sua meta, o que já vendeu no mês e o histórico de comissões, no computador ou no celular.</p></div>
+<svg width="100%" height="160" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true"><circle cx="250" cy="70" r="34" fill="#F1D016"/><path d="M0 78 C90 48 190 46 300 72 L400 96 L400 120 L0 120 Z" fill="#B9C82C"/><path d="M60 120 C150 70 260 52 400 70 L400 120 Z" fill="#2E9E3E"/><path d="M180 120 C260 92 330 86 400 92 L400 120 Z" fill="#0E6B34"/></svg></section>
+<section class="login-form"><div class="box"><img src="assets/logo.png" alt="Rede do Campo · Trato Bom">
+<form class="card pad" id="f" style="display:flex;flex-direction:column;gap:14px;padding:28px">
+<h1 style="font-size:30px">${rec ? 'Criar nova senha' : cad ? 'Primeiro acesso' : 'Entrar'}</h1>
+${cad ? '<p style="margin:0;color:var(--suave);font-size:14px">Use o e-mail que o administrador cadastrou e crie a sua senha.</p>' : ''}
+${rec ? '' : '<label class="campo">E-mail<input class="inp" type="email" name="email" autocomplete="username" required></label>'}
+<label class="campo">${rec || cad ? 'Crie uma senha (mínimo 8 caracteres)' : 'Senha'}<input class="inp" type="password" name="senha" autocomplete="${rec || cad ? 'new-password' : 'current-password'}" minlength="${rec || cad ? 8 : 1}" required></label>
+${cad ? '<label class="campo">Repita a senha<input class="inp" type="password" name="senha2" autocomplete="new-password" minlength="8" required></label>' : ''}
+<button class="btn" type="submit" style="min-height:50px;font-size:17px">${rec ? 'Salvar senha' : cad ? 'Criar minha conta' : 'Entrar'}</button>
+${rec || cad ? '' : '<button class="btn sec" type="button" id="esqueci">Esqueci minha senha</button><button class="btn sec" type="button" id="primeiro">Primeiro acesso? Criar minha senha</button>'}
+${cad ? '<button class="btn sec" type="button" id="voltar">Já tenho conta: entrar</button>' : ''}
+<p id="msg" style="margin:0;font-size:14px;color:var(--alerta-fg)"></p></form></div></section></div>`;
+  const f = document.getElementById('f'), msg = document.getElementById('msg');
+  f.onsubmit = async (e) => {
+    e.preventDefault(); msg.textContent = ''; const fd = new FormData(f);
+    if (rec) { const { error } = await sb.auth.updateUser({ password: fd.get('senha') }); if (error) msg.textContent = error.message; else { toast('Senha salva!'); location.hash = '#/'; boot(); } return; }
+    if (cad) {
+      if (fd.get('senha') !== fd.get('senha2')) { msg.textContent = 'As senhas não são iguais.'; return; }
+      const { data, error } = await sb.auth.signUp({ email: String(fd.get('email')).trim().toLowerCase(), password: fd.get('senha') });
+      if (error) { msg.textContent = /database error|EMAIL_NAO_CADASTRADO|saving new user/i.test(error.message) ? 'Este e-mail não foi cadastrado pelo administrador. Confira o e-mail ou fale com ele.' : /registered|already/i.test(error.message) ? 'Este e-mail já tem conta. Use "Entrar" ou "Esqueci minha senha".' : error.message; return; }
+      if (!data.session) { msg.style.color = 'var(--g700)'; msg.textContent = 'Conta criada! Confira seu e-mail para confirmar e depois entre.'; }
+      return;
+    }
+    const { error } = await sb.auth.signInWithPassword({ email: String(fd.get('email')).trim(), password: fd.get('senha') });
+    if (error) msg.textContent = 'E-mail ou senha incorretos.';
+  };
+  const pa = document.getElementById('primeiro'); if (pa) pa.onclick = () => vLogin('cadastro');
+  const vo = document.getElementById('voltar'); if (vo) vo.onclick = () => vLogin();
+  const es = document.getElementById('esqueci');
+  if (es) es.onclick = async () => {
+    const email = String(new FormData(f).get('email') || '').trim();
+    if (!email) { msg.textContent = 'Digite seu e-mail acima e clique de novo.'; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    msg.style.color = 'var(--g700)'; msg.textContent = error ? error.message : 'Se o e-mail estiver cadastrado, você vai receber um link para criar nova senha.';
+  };
+}
+
+async function carregarMes(mes, comHist = true) {
+  await D.unidades();
+  const prev = [addMes(mes, -1), addMes(mes, -2), addMes(mes, -3)];
+  const [pessoas, lanc, m, metasLoja, geral, hist] = await Promise.all([D.pessoas(), D.lanc(mes), D.mes(mes), D.metasLoja(mes), D.geral(mes), comHist ? D.lancMeses(prev) : []]);
+  const L = {}; lanc.forEach((l) => (L[l.pessoa] = l));
+  const vend = pessoas.filter((p) => p.is_vendedor && ativoNoMes(p, mes));
+  const porUnid = {}; S.unidades.forEach((u) => (porUnid[u.id] = vend.filter((p) => p.unidade === u.id)));
+  const ML = {}; metasLoja.forEach((x) => (ML[x.unidade] = Number(x.valor)));
+  const tot = (lista) => lista.reduce((a, p) => { const l = L[p.id]; if (l) { a.meta += Number(l.meta) || 0; a.vend += Number(l.vendido) || 0; a.com += Number(l.comissao) || 0; a.n++; } return a; }, { meta: 0, vend: 0, com: 0, n: 0 });
+  return { pessoas, L, m, ML, geral, vend, porUnid, tot, med: medias(hist, mes) };
+}
+
+async function vPainel() {
+  const d = await carregarMes(S.mes);
+  const T = d.tot(d.vend); const G = d.geral.reduce((a, g) => a + Number(g.valor), 0);
+  const lanc = d.vend.filter((p) => d.L[p.id] && d.L[p.id].vendido != null);
+  const acima = lanc.filter((p) => Number(d.L[p.id].vendido) >= Number(d.L[p.id].meta || Infinity)).length;
+  const falta = d.vend.filter((p) => !d.L[p.id] || d.L[p.id].vendido == null);
+  const unid = S.unidades.map((u) => { const t = d.tot(d.porUnid[u.id]); const p = pctN(t.vend, t.meta); const ml = d.ML[u.id];
+    return `<div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="font-size:23px">${esc(u.nome)}</h2>${chipPct(p)}</div>${barra(p)}
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:13px;color:var(--suave)"><div>META<b style="display:block;font-size:16px;color:var(--madeira)">${brl(t.meta)}</b></div><div>VENDIDO<b style="display:block;font-size:16px;color:var(--g700)">${brl(t.vend)}</b></div><div>COMISSÕES<b style="display:block;font-size:16px;color:var(--madeira)">${brl(t.com)}</b></div></div>
+<div style="font-size:13px;color:var(--suave)">Meta da loja: ${ml != null ? `${brl(ml)} · ${t.vend >= ml ? '<span class="chip ok">batida</span>' : '<span class="chip al">não batida</span>'}` : '<a href="#/lancar">definir</a>'}</div></div>`; }).join('');
+  const rank = lanc.slice().sort((a, b) => (pctN(d.L[b.id].vendido, d.L[b.id].meta) || 0) - (pctN(d.L[a.id].vendido, d.L[a.id].meta) || 0));
+  const rows = rank.map((p, i) => { const l = d.L[p.id]; const pc = pctN(l.vendido, l.meta); return `<tr><td>${i + 1}</td><td><b>${esc(p.nome)}</b></td><td>${curtoUnid(p.unidade)}</td><td class="r">${brl(l.meta)}</td><td class="r"><b>${brl(l.vendido)}</b></td><td class="c">${chipPct(pc)}</td><td class="r verde">${brl(l.comissao)}</td></tr>`; }).join('');
+  const mrows = rank.map((p, i) => { const l = d.L[p.id]; return `<div class="lin"><span class="chip ${i < 3 ? 'sol' : 'cinza'}">${i + 1}</span><div class="t"><b>${esc(p.nome)}</b><small>${curtoUnid(p.unidade)} · vendido ${brl(l.vendido)}</small></div><div class="v"><b>${brl(l.comissao)}</b>${chipPct(pctN(l.vendido, l.meta))}</div></div>`; }).join('');
+  shell('painel', `${topo('Olá, ' + esc(S.me.nome), 'Resumo das vendas e comissões de ' + mesLabel(S.mes))}
+<div class="grid">
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Vendido no mês</div><div class="val">${brl(T.vend)}</div><small>${T.meta ? Math.round(pctN(T.vend, T.meta) * 10) / 10 + '% da soma das metas' : 'sem metas lançadas'}</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Comissões do mês</div><div class="val">${brl(T.com + G)}</div><small>Vendas ${brl(T.com)} + geral ${brl(G)}</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('target')}</span>Acima da meta</div><div class="val">${acima} de ${lanc.length}</div><small>vendedores lançados</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('lock')}</span>Status do mês</div><div class="val" style="font-size:26px">${d.m.status === 'fechado' ? 'Fechado' : 'Em aberto'}</div><small>${d.m.status === 'fechado' ? 'Pagamento até ' + dataBR(d.m.prazo) : 'Falta conferir e fechar'}</small></div></div>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))">${unid}</div>
+${falta.length ? `<div class="aviso laranja">${ic('info')}<div><b>Falta lançar ${falta.length} vendedor(es):</b> ${falta.map((p) => esc(p.nome)).join(', ')}. <a href="#/lancar">Lançar agora</a></div></div>` : ''}
+<div class="card"><div class="pad" style="display:flex;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Ranking do mês</h2><a href="#/fechamento">Relatório completo</a></div>
+${rank.length ? `<div class="desk tab-wrap"><table><thead><tr><th>#</th><th>Vendedor</th><th>Unidade</th><th class="r">Meta</th><th class="r">Vendido</th><th class="c">%</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div>` : '<div class="vazio">Nenhum lançamento neste mês ainda.</div>'}</div>`);
+  ligaMes();
+}
+
+async function vLancar() {
+  const d = await carregarMes(S.mes);
+  let aba = S._aba || S.unidades[0].id; if (!d.porUnid[aba]) aba = S.unidades[0].id;
+  const fechado = d.m.status === 'fechado'; const dis = fechado ? 'disabled' : '';
+  const lista = d.porUnid[aba];
+  const linhas = lista.map((p) => { const l = d.L[p.id] || {}; const md = d.med[p.id];
+    const dica = md ? `média ${md.meses === 1 ? 'de 1 mês' : md.meses + ' meses'}: ${brl(md.media)}` : 'sem histórico';
+    return `<div class="ll" data-p="${p.id}"><div class="nome"><b>${esc(p.nome)}</b><small>${dica}</small></div>
+<label class="meta-c"><span>Meta do mês</span><input class="inp num" inputmode="decimal" data-f="meta" value="${num2(l.meta)}" placeholder="0,00" ${dis} aria-label="Meta de ${esc(p.nome)}"></label>
+<label class="vend-c"><span>Total vendido</span><input class="inp num" inputmode="decimal" data-f="vendido" value="${num2(l.vendido)}" placeholder="0,00" ${dis} aria-label="Vendido por ${esc(p.nome)}"></label>
+<label class="com-c"><span>Comissão</span><input class="inp num" inputmode="decimal" data-f="comissao" value="${num2(l.comissao)}" placeholder="0,00" ${dis} aria-label="Comissão de ${esc(p.nome)}"></label>
+<div class="pc c" data-pc>${chipPct(pctN(l.vendido, l.meta))}</div></div>`; }).join('');
+  shell('lancar', `${topo('Lançar comissões', 'Digite meta, total vendido e comissão de cada vendedor. O resto o sistema calcula.')}
+${fechado ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(S.mes)} está fechado.</b> Para corrigir, reabra o mês em <a href="#/fechamento">Relatórios e fechamento</a>.</div></div>` : ''}
+<div class="abas" role="tablist">${S.unidades.map((u) => `<button role="tab" data-aba="${u.id}" class="${u.id === aba ? 'on' : ''}">${curtoUnid(u.id)} · ${d.porUnid[u.id].length}</button>`).join('')}</div>
+<div class="card pad" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end"><label class="campo" style="flex:1 1 220px">Meta da loja (${curtoUnid(aba)}) — para a comissão geral<input class="inp num" id="meta-loja" inputmode="decimal" value="${num2(d.ML[aba])}" placeholder="0,00" ${dis}></label><small style="flex:2 1 260px;color:var(--suave)">A comissão geral só é paga se o total vendido da unidade alcançar esta meta.</small></div>
+${lista.length ? `<div class="card ll-box"><div class="ll-cab"><div>Vendedor</div><div class="r">Meta do mês</div><div class="r">Total vendido</div><div class="r">Comissão</div><div class="c">%</div></div>${linhas}</div>` : `<div class="card vazio">Nenhum vendedor ativo em ${curtoUnid(aba)}. Cadastre em <a href="#/pessoas">Pessoas e permissões</a>.</div>`}
+<div class="acoes" style="justify-content:space-between;margin-top:18px"><span id="tot" style="font-weight:600;color:var(--g900)"></span>${fechado ? '' : '<button class="btn" id="salvar">' + ic('check', 18) + ' Salvar lançamentos</button>'}</div>`);
+  ligaMes();
+  $app.querySelectorAll('[data-aba]').forEach((b) => (b.onclick = () => { S._aba = b.dataset.aba; render(); }));
+  const recalc = () => { let tv = 0, tc = 0, tm = 0;
+    $app.querySelectorAll('.ll').forEach((r) => { const g = (f) => parseNum(r.querySelector(`[data-f="${f}"]`).value); const m = g('meta'), v = g('vendido'), c = g('comissao');
+      r.querySelector('[data-pc]').innerHTML = chipPct(m && v != null && !isNaN(v) && !isNaN(m) ? pctN(v, m) : null);
+      if (v && !isNaN(v)) { tv += v; tm += (m && !isNaN(m)) ? m : 0; } if (c && !isNaN(c)) tc += c; });
+    const t = document.getElementById('tot'); if (t) t.innerHTML = `Total ${curtoUnid(aba)}: vendido ${brl(tv)} · comissões ${brl(tc)} ${tm ? chipPct(pctN(tv, tm)) : ''}`; };
+  $app.querySelectorAll('.ll input').forEach((i) => (i.oninput = recalc)); recalc();
+  const bt = document.getElementById('salvar');
+  if (bt) bt.onclick = async () => {
+    const ups = []; let ruim = false;
+    $app.querySelectorAll('.ll').forEach((r) => { const o = { pessoa: r.dataset.p, mes: S.mes }; let algum = false;
+      ['meta', 'vendido', 'comissao'].forEach((f) => { const inp = r.querySelector(`[data-f="${f}"]`); const v = parseNum(inp.value); if (Number.isNaN(v)) { ruim = true; inp.style.borderColor = '#C0392B'; } else { inp.style.borderColor = ''; o[f] = v; if (v != null) algum = true; } });
+      if (algum || d.L[r.dataset.p]) ups.push(o); });
+    if (ruim) { toast('Confira os valores marcados em vermelho.'); return; }
+    bt.disabled = true;
+    try {
+      if (ups.length) await q(sb.from('lancamentos').upsert(ups, { onConflict: 'pessoa,mes' }));
+      const ml = parseNum(document.getElementById('meta-loja').value);
+      if (ml != null && !Number.isNaN(ml)) await q(sb.from('metas_loja').upsert({ unidade: aba, mes: S.mes, valor: ml }, { onConflict: 'unidade,mes' }));
+      toast('Lançamentos salvos!'); render();
+    } catch (e) { erro(e); bt.disabled = false; }
+  };
+}
+
+function tabelaUnidade(u, lista, d) {
+  const T = d.tot(lista);
+  const rows = lista.map((p) => { const l = d.L[p.id] || {}; const md = d.med[p.id]; return `<tr><td><b>${esc(p.nome)}</b></td><td class="r">${l.meta != null ? brl(l.meta) : '—'}</td><td class="r"><b>${l.vendido != null ? brl(l.vendido) : '—'}</b></td><td class="c">${chipPct(pctN(l.vendido, l.meta))}</td><td class="r" style="color:var(--suave)">${md ? brl(md.media) + (md.meses < 3 ? '*' : '') : '—'}</td><td class="r verde">${l.comissao != null ? brl(l.comissao) : '—'}</td></tr>`; }).join('');
+  const mrows = lista.map((p) => { const l = d.L[p.id] || {}; return `<div class="lin"><div class="t"><b>${esc(p.nome)}</b><small>Meta ${l.meta != null ? brl(l.meta) : '—'} · vendido ${l.vendido != null ? brl(l.vendido) : '—'}</small></div><div class="v"><b>${l.comissao != null ? brl(l.comissao) : '—'}</b>${chipPct(pctN(l.vendido, l.meta))}</div></div>`; }).join('');
+  return `<div class="card" style="margin-bottom:16px"><div class="cab-unid">${ic('shop')}<h3>${esc(u.nome)}</h3></div>
+<div class="desk tab-wrap"><table><thead><tr><th>Vendedor</th><th class="r">Meta</th><th class="r">Vendido</th><th class="c">%</th><th class="r">Média 3 meses</th><th class="r">Comissão</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="vazio">Sem vendedores</td></tr>'}</tbody>
+<tfoot><tr><td>Total</td><td class="r">${brl(T.meta)}</td><td class="r">${brl(T.vend)}</td><td class="c">${chipPct(pctN(T.vend, T.meta))}</td><td></td><td class="r">${brl(T.com)}</td></tr></tfoot></table></div>
+<div class="mob">${mrows}<div class="lin" style="background:#F3F7EF;font-weight:700;color:var(--g900)"><div class="t">Total</div><div class="v">${brl(T.vend)} · ${brl(T.com)}</div></div></div></div>`;
+}
+function tabelaGeral(geral) {
+  if (!geral.length) return '';
+  const rows = geral.map((g) => `<tr><td><b>${esc(g.nome)}</b></td><td>${curtoUnid(g.base)}</td><td class="r">${g.meta_loja != null ? brl(g.meta_loja) : 'não definida'}</td><td class="r">${brl(g.vendido_base)}</td><td class="r">${String(g.pct).replace('.', ',')}%</td><td class="r ${Number(g.valor) ? 'verde' : ''}">${brl(g.valor)}${g.bateu ? '' : '<br><small style="color:var(--alerta-fg)">meta da loja não batida</small>'}</td></tr>`).join('');
+  const mrows = geral.map((g) => `<div class="lin"><div class="t"><b>${esc(g.nome)}</b><small>${curtoUnid(g.base)} · ${String(g.pct).replace('.', ',')}% · ${g.bateu ? 'meta batida' : 'meta não batida'}</small></div><div class="v"><b>${brl(g.valor)}</b></div></div>`).join('');
+  return `<div class="card" style="margin-bottom:16px"><div class="cab-unid">${ic('users')}<h3>Comissão geral</h3></div>
+<div class="desk tab-wrap"><table><thead><tr><th>Colaborador</th><th>Unidade-base</th><th class="r">Meta da loja</th><th class="r">Vendido</th><th class="r">Percentual</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div></div>`;
+}
+
+async function vFechamento() {
+  const d = await carregarMes(S.mes); const alt = await D.alteracoes().catch(() => []);
+  const T = d.tot(d.vend); const G = d.geral.reduce((a, g) => a + Number(g.valor), 0);
+  const falta = d.vend.filter((p) => !d.L[p.id] || d.L[p.id].vendido == null || d.L[p.id].comissao == null);
+  const prazo = d.m.prazo || quintoDiaUtil(S.mes); const fechado = d.m.status === 'fechado';
+  shell('fechamento', `${topo('Relatórios e fechamento', 'O quadro do mês, calculado automaticamente', `<button class="btn sec" id="imprimir">${ic('print', 18)} Imprimir / PDF</button>`)}
+<div class="so-print"><img src="assets/logo.png" alt="" style="width:180px"><h2>Fechamento de comissões — ${mesLabel(S.mes)}${d.m.versao > 1 ? ' (versão corrigida ' + d.m.versao + ')' : ''}</h2><p>Pagamento até ${dataBR(prazo)}</p></div>
+<div class="grid nao-print" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
+<div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${statusChip(d.m)}<span style="color:var(--suave)">${mesLabel(S.mes)}${d.m.versao > 1 ? ' · versão ' + d.m.versao : ''}</span></div>
+<h2 style="font-size:28px">Fechamento do mês</h2>
+<p style="margin:0;color:var(--suave);font-size:14px;line-height:1.5">${fechado ? 'Mês fechado e travado. O financeiro já vê o relatório para pagamento. Para corrigir algo, reabra o mês.' : 'Confira os valores. Ao fechar, o mês fica travado e o relatório fica liberado para o financeiro.'}</p>
+${!fechado && falta.length ? `<div class="aviso laranja" style="margin:0">${ic('info')}<div>Faltam dados de: ${falta.map((p) => esc(p.nome)).join(', ')}</div></div>` : ''}
+<label class="campo">Prazo de pagamento (5º dia útil — ajuste se houver feriado)<input class="inp" type="date" id="prazo" value="${prazo}"></label>
+<div class="acoes">${fechado ? `<button class="btn perigo" id="reabrir">${ic('edit', 18)} Reabrir para correção</button><button class="btn sec" id="salvar-prazo">Salvar prazo</button>` : `<button class="btn" id="fechar">${ic('lock', 18)} Fechar e liberar ao financeiro</button>`}</div></div>
+<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:22px">Total do mês</h2>
+<div><small style="color:var(--suave);font-weight:700">VENDIDO</small><div style="font-size:22px;font-weight:700;color:var(--g700)">${brl(T.vend)} ${chipPct(pctN(T.vend, T.meta))}</div></div>
+<div><small style="color:var(--suave);font-weight:700">COMISSÕES DE VENDA</small><div style="font-size:20px;font-weight:700">${brl(T.com)}</div></div>
+<div><small style="color:var(--suave);font-weight:700">COMISSÃO GERAL</small><div style="font-size:20px;font-weight:700">${brl(G)}</div></div>
+<div style="border-top:1px solid var(--linha);padding-top:10px"><small style="color:var(--suave);font-weight:700">TOTAL A PAGAR</small><div style="font-family:'Barlow Condensed';font-size:32px;font-weight:700;color:var(--g700)">${brl(T.com + G)}</div></div></div></div>
+${S.unidades.map((u) => tabelaUnidade(u, d.porUnid[u.id], d)).join('')}
+${tabelaGeral(d.geral)}
+<div class="so-print"><p><b>Total a pagar: ${brl(T.com + G)}</b> (vendas ${brl(T.com)} + comissão geral ${brl(G)})</p></div>
+<p style="font-size:13px;color:var(--suave)">* média com menos de 3 meses (vendedor novo).</p>
+${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin-bottom:6px">Registro de alterações</h2>${alt.map((a) => `<div style="padding:8px 0;border-bottom:1px solid #F0ECE2;font-size:14px"><small style="color:var(--suave)">${new Date(a.em).toLocaleString('pt-BR')}</small><div>${esc(a.descricao)}</div></div>`).join('')}</div>` : ''}`);
+  ligaMes();
+  document.getElementById('imprimir').onclick = () => window.print();
+  const salvaMes = async (status) => q(sb.from('meses').upsert({ mes: S.mes, status, prazo: document.getElementById('prazo').value || null }, { onConflict: 'mes' }));
+  const f = document.getElementById('fechar');
+  if (f) f.onclick = async () => {
+    if (!confirm(`Fechar ${mesLabel(S.mes)}?${falta.length ? '\n\nAtenção: ainda faltam dados de ' + falta.length + ' vendedor(es).' : ''}\n\nO mês fica travado e o relatório é liberado para o financeiro.`)) return;
+    try { await salvaMes('fechado'); toast('Mês fechado e liberado ao financeiro.'); render(); } catch (e) { erro(e); } };
+  const r = document.getElementById('reabrir');
+  if (r) r.onclick = async () => { if (!confirm('Reabrir o mês para correção? Ao fechar de novo, o relatório vira uma versão corrigida.')) return; try { await salvaMes('aberto'); toast('Mês reaberto.'); render(); } catch (e) { erro(e); } };
+  const sp = document.getElementById('salvar-prazo');
+  if (sp) sp.onclick = async () => { try { await q(sb.from('meses').update({ prazo: document.getElementById('prazo').value || null }).eq('mes', S.mes)); toast('Prazo salvo.'); } catch (e) { erro(e); } };
+}
+
+async function vGeral() {
+  await D.unidades();
+  const [res, geral] = await Promise.all([D.resumo(S.mes), D.geral(S.mes)]);
+  const cards = res.map((u) => { const p = u.meta_loja ? pctN(u.vendido, u.meta_loja) : null; return `<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between"><h2 style="font-size:23px">${esc(u.nome)}</h2>${chipPct(p)}</div>
+<div style="font-family:'Barlow Condensed';font-size:32px;font-weight:700;color:var(--madeira)">${brl(u.vendido)}</div><small style="color:var(--suave)">${u.meta_loja != null ? 'vendido de ' + brl(u.meta_loja) + ' (meta da loja)' : 'Meta da loja não definida — defina em Lançar comissões'}</small>${barra(p)}
+${u.meta_loja != null ? (u.bateu ? '<div class="aviso amarelo" style="margin:0"><b>Meta batida — comissão geral liberada</b></div>' : '<div class="aviso laranja" style="margin:0"><b>Meta não batida — comissão geral fica zerada</b></div>') : ''}</div>`; }).join('');
+  shell('geral', `${topo('Comissão geral', 'Percentual sobre o vendido da unidade, só se a unidade bater a meta da loja')}
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))">${cards}</div>
+<div class="aviso">${ic('info')}<div>Cada colaborador é configurado em <a href="#/pessoas">Pessoas e permissões</a> com a <b>unidade-base</b> e o <b>percentual</b>. O cálculo é automático.</div></div>
+${tabelaGeral(geral) || '<div class="card vazio">Nenhum colaborador com comissão geral cadastrado.</div>'}`);
+  ligaMes();
+}
+
+async function vPagar() {
+  await D.unidades();
+  const [pessoas, lanc, m, geral, pags] = await Promise.all([D.pessoas(), D.lanc(S.mes), D.mes(S.mes), D.geral(S.mes), D.pagamentos(S.mes)]);
+  const P = {}; pessoas.forEach((p) => (P[p.id] = p));
+  const PG = {}; pags.forEach((x) => (PG[x.pessoa + ':' + x.tipo] = x));
+  const itens = [];
+  lanc.filter((l) => Number(l.comissao) > 0 && P[l.pessoa]).forEach((l) => itens.push({ pessoa: l.pessoa, nome: P[l.pessoa].nome, unid: P[l.pessoa].unidade, tipo: 'venda', desc: 'Vendas', valor: Number(l.comissao) }));
+  geral.filter((g) => Number(g.valor) > 0).forEach((g) => itens.push({ pessoa: g.pessoa, nome: g.nome, unid: g.base, tipo: 'geral', desc: 'Comissão geral · ' + String(g.pct).replace('.', ',') + '%', valor: Number(g.valor) }));
+  const fechado = m.status === 'fechado'; const total = itens.reduce((a, x) => a + x.valor, 0);
+  const pagos = itens.filter((x) => PG[x.pessoa + ':' + x.tipo] && PG[x.pessoa + ':' + x.tipo].pago).length;
+  const podeVer = fechado || S.me.is_admin;
+  const blocos = S.unidades.map((u) => { const li = itens.filter((x) => x.unid === u.id).sort((a, b) => a.nome.localeCompare(b.nome)); if (!li.length) return '';
+    const st = li.reduce((a, x) => a + x.valor, 0);
+    const linhas = li.map((x) => { const pg = PG[x.pessoa + ':' + x.tipo]; const ok = pg && pg.pago;
+      return `<div class="lin"><input type="checkbox" class="check nao-print" data-pg="${x.pessoa}|${x.tipo}" ${ok ? 'checked' : ''} ${fechado ? '' : 'disabled'} aria-label="Marcar ${esc(x.nome)} como pago"><div class="t"><b>${esc(x.nome)}</b><small>${esc(x.desc)}</small></div><div class="v"><b>${brl(x.valor)}</b><span class="chip ${ok ? 'ok' : 'sol'}">${ok ? 'Pago' : 'A pagar'}</span></div></div>`; }).join('');
+    return `<div class="card" style="margin-bottom:16px"><div class="cab-unid">${ic('shop')}<h3>${esc(u.nome)}</h3></div>${linhas}<div class="lin" style="background:#F3F7EF;font-weight:700;color:var(--g900)"><div class="t">Total ${curtoUnid(u.id)}</div><div class="v">${brl(st)}</div></div></div>`; }).join('');
+  shell('pagar', `${topo('Comissões a pagar', 'Relatório liberado no fechamento do mês', podeVer ? `<button class="btn sec" id="imprimir">${ic('print', 18)} Imprimir / PDF</button>` : '')}
+${!podeVer ? `<div class="card vazio">${ic('clock', 28)}<p><b>${mesLabel(S.mes)} ainda não foi fechado.</b><br>O relatório aparece aqui assim que o administrador fechar o mês.</p></div>` : `
+${!fechado ? `<div class="aviso laranja">${ic('info')}<div>Este mês ainda está <b>em aberto</b>: os valores podem mudar até o fechamento.</div></div>` : ''}
+<div class="hero"><div style="display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center"><div><small>Total a pagar · ${mesLabel(S.mes)}${m.versao > 1 ? ' · versão corrigida' : ''}</small><div class="big">${brl(total)}</div><div style="color:#CFE3CF;font-size:14px">${itens.length} pagamentos · ${pagos} marcados como pagos</div></div>
+<div style="background:var(--sol);color:#2B2010;border-radius:14px;padding:12px 16px"><b style="font-size:17px">Pagar até ${dataBR(m.prazo || quintoDiaUtil(S.mes))}</b><div style="font-size:13px">5º dia útil (ajustável no fechamento)</div></div></div></div>
+${blocos || '<div class="card vazio">Nenhuma comissão neste mês.</div>'}`}`);
+  ligaMes();
+  const im = document.getElementById('imprimir'); if (im) im.onclick = () => window.print();
+  $app.querySelectorAll('[data-pg]').forEach((c) => (c.onchange = async () => { const [pessoa, tipo] = c.dataset.pg.split('|');
+    try { await q(sb.from('pagamentos').upsert({ pessoa, mes: S.mes, tipo, pago: c.checked, pago_em: c.checked ? new Date().toISOString() : null, pago_por: S.me.id }, { onConflict: 'pessoa,mes,tipo' })); toast(c.checked ? 'Marcado como pago.' : 'Desmarcado.'); render(); } catch (e) { erro(e); c.checked = !c.checked; } }));
+}
+
+async function vMeu() {
+  const me = S.me; await D.unidades();
+  const [hist, m, geral] = await Promise.all([me.is_vendedor ? D.meus() : [], D.mes(S.mes), Number(me.pct_geral) > 0 ? D.geral(S.mes) : []]);
+  const l = hist.find((x) => x.mes === S.mes); const fechado = m.status === 'fechado';
+  const med = medias(hist, S.mes)[me.id];
+  let html = topo('Olá, ' + esc(me.nome), 'Seus números de ' + mesLabel(S.mes));
+  if (me.is_vendedor) {
+    const p = l ? pctN(l.vendido, l.meta) : null;
+    html += l && l.vendido != null ? `<div class="hero"><small>Vendido no mês</small><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px"><span class="big">${brl(l.vendido)}</span><span style="color:#CFE3CF">de ${l.meta != null ? brl(l.meta) : '—'}</span></div><div class="barra"><i style="width:${Math.min(100, p || 0)}%"></i></div>
+<div style="display:flex;justify-content:space-between;margin-top:8px;color:#CFE3CF;font-size:14px"><span>${p != null && p >= 100 ? 'Meta batida!' : p != null ? 'Faltam ' + brl(Math.max(0, l.meta - l.vendido)) : ''}</span><b style="color:var(--sol)">${p != null ? Math.round(p) + '%' : ''}</b></div></div>`
+      : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ainda não foram lançados.</div>`;
+    html += `<div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Minha comissão</div><div class="val" style="color:var(--g700)">${l && l.comissao != null ? brl(l.comissao) : '—'}</div><small>${fechado ? 'Mês fechado · pagamento até ' + dataBR(m.prazo || quintoDiaUtil(S.mes)) : 'Em conferência: pode mudar até o fechamento'}</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Média dos últimos meses</div><div class="val">${med ? brl(med.media) : '—'}</div><small>${med ? (med.meses < 3 ? (med.meses === 1 ? 'com 1 mês de histórico' : 'com ' + med.meses + ' meses de histórico') : 'últimos 3 meses') : 'ainda sem histórico'}</small></div></div>`;
+    const rows = hist.map((x) => `<tr><td><b>${mesCurto(x.mes)}</b></td><td class="r">${x.meta != null ? brl(x.meta) : '—'}</td><td class="r">${x.vendido != null ? brl(x.vendido) : '—'}</td><td class="c">${chipPct(pctN(x.vendido, x.meta))}</td><td class="r verde">${x.comissao != null ? brl(x.comissao) : '—'}</td></tr>`).join('');
+    const mrows = hist.map((x) => `<div class="lin"><div class="t"><b>${mesCurto(x.mes)}</b><small>Vendido ${x.vendido != null ? brl(x.vendido) : '—'}</small></div><div class="v"><b>${x.comissao != null ? brl(x.comissao) : '—'}</b>${chipPct(pctN(x.vendido, x.meta))}</div></div>`).join('');
+    html += `<div class="card"><div class="pad"><h2 style="font-size:23px">Meu histórico</h2></div>${hist.length ? `<div class="desk tab-wrap"><table><thead><tr><th>Mês</th><th class="r">Meta</th><th class="r">Vendido</th><th class="c">%</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div>` : '<div class="vazio">Sem lançamentos ainda.</div>'}</div>`;
+  }
+  if (Number(me.pct_geral) > 0) {
+    const g = geral.find((x) => x.pessoa === me.id);
+    html += `<div class="card pad" style="margin-top:16px"><h2 style="font-size:23px">Comissão geral · ${curtoUnid(me.base_geral)}</h2>${g ? `<p style="margin:8px 0;color:var(--suave)">Vendido na unidade: <b style="color:var(--madeira)">${brl(g.vendido_base)}</b> de ${g.meta_loja != null ? brl(g.meta_loja) : 'meta não definida'} ${g.meta_loja ? chipPct(pctN(g.vendido_base, g.meta_loja)) : ''}</p>
+<div style="font-family:'Barlow Condensed';font-size:36px;font-weight:700;color:${Number(g.valor) ? 'var(--g700)' : 'var(--alerta-fg)'}">${brl(g.valor)}</div><small style="color:var(--suave)">${g.bateu ? String(g.pct).replace('.', ',') + '% sobre o vendido da unidade' : 'A unidade não bateu a meta da loja neste mês'} · ${fechado ? 'mês fechado' : 'em conferência'}</small>` : '<p class="vazio">Ainda não calculada para este mês.</p>'}</div>`;
+  }
+  shell('meu', html); ligaMes();
+}
+
+const SITE = () => location.origin + location.pathname;
+function convite(p) { return `Olá, ${p.nome}! Seu acesso ao sistema de comissões da Rede do Campo está liberado.\n\n1. Abra: ${SITE()}\n2. Toque em "Primeiro acesso? Criar minha senha"\n3. Use este e-mail: ${p.email}\n\nQualquer dúvida, fale comigo.`; }
+async function vPessoas() {
+  await D.unidades(); const ps = await D.pessoas();
+  const papeis = (p) => [p.is_admin && '<span class="chip cinza">Administrador</span>', p.is_vendedor && '<span class="chip ok">Vendedor</span>', p.is_financeiro && '<span class="chip" style="background:#E3EEF8;color:#1F4E79">Financeiro</span>', Number(p.pct_geral) > 0 && `<span class="chip sol">Comissão geral ${String(p.pct_geral).replace('.', ',')}%</span>`].filter(Boolean).join(' ') || '<span class="chip al">Sem permissão</span>';
+  const conta = (p) => (!p.ativo ? '<span class="chip cinza">Inativo</span>' : p.auth_id ? '<span class="chip ok">Conta criada</span>' : '<span class="chip sol">Aguardando cadastro</span>');
+  const conv = (p) => (!p.auth_id && p.ativo ? `<button class="btn sec" data-conv="${p.id}">Copiar convite</button>` : '');
+  const rows = ps.map((p) => `<tr style="${p.ativo ? '' : 'opacity:.5'}"><td><b>${esc(p.nome)}</b><br><small style="color:var(--suave)">${esc(p.email)}</small></td><td>${papeis(p)}</td><td>${curtoUnid(p.unidade)}</td><td>${conta(p)}</td><td class="r"><div style="display:flex;gap:8px;justify-content:flex-end">${conv(p)}<button class="btn sec" data-ed="${p.id}">${ic('edit', 16)} Editar</button></div></td></tr>`).join('');
+  const mrows = ps.map((p) => `<div class="lin" style="${p.ativo ? '' : 'opacity:.5'};flex-wrap:wrap"><div class="t"><b>${esc(p.nome)}</b><small>${curtoUnid(p.unidade)} · ${esc(p.email)}</small><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">${papeis(p)} ${conta(p)}</div></div><div style="display:flex;gap:8px">${conv(p)}<button class="btn sec" data-ed="${p.id}" aria-label="Editar ${esc(p.nome)}">${ic('edit', 16)}</button></div></div>`).join('');
+  shell('pessoas', `${topo('Pessoas e permissões', 'Cadastre a equipe e escolha o que cada um pode ver', `<button class="btn" id="nova">${ic('plus', 18)} Cadastrar pessoa</button>`, false)}
+<div class="aviso">${ic('info')}<div><b>Como funciona:</b> cadastre a pessoa com o e-mail dela e marque as permissões. Ela já aparece nos lançamentos. Depois clique em <b>Copiar convite</b> e mande por WhatsApp ou e-mail: a própria pessoa cria a senha em "Primeiro acesso". Só e-mails cadastrados aqui conseguem criar conta.</div></div>
+<div class="card"><div class="desk tab-wrap"><table><thead><tr><th>Nome</th><th>Permissões</th><th>Unidade</th><th>Conta</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="vazio">Ninguém cadastrado ainda.</td></tr>'}</tbody></table></div><div class="mob">${mrows}</div></div>`);
+  document.getElementById('nova').onclick = () => editarPessoa(null);
+  $app.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => editarPessoa(ps.find((p) => p.id === b.dataset.ed))));
+  $app.querySelectorAll('[data-conv]').forEach((b) => (b.onclick = async () => { const p = ps.find((x) => x.id === b.dataset.conv); const t = convite(p);
+    try { await navigator.clipboard.writeText(t); toast('Convite copiado! Cole no WhatsApp ou e-mail.'); } catch (e) { window.prompt('Copie o convite:', t); } }));
+}
+function editarPessoa(p0) {
+  const novo = !p0; const p = p0 || { nome: '', email: '', unidade: null, inicio: null, is_vendedor: true, is_financeiro: false, is_admin: false, pct_geral: null, base_geral: null, ativo: true };
+  const opt = (v) => `<option value="">—</option>` + S.unidades.map((u) => `<option value="${u.id}" ${u.id === v ? 'selected' : ''}>${esc(u.nome)}</option>`).join('');
+  const eu = !novo && p.id === S.me.id;
+  const w = document.createElement('div'); w.className = 'modal-fundo';
+  w.innerHTML = `<form class="modal" style="display:flex;flex-direction:column;gap:14px"><h2 style="font-size:26px">${novo ? 'Cadastrar pessoa' : 'Editar pessoa'}</h2>
+<label class="campo">Nome<input class="inp" name="nome" value="${esc(p.nome)}" required></label>
+<label class="campo">E-mail<input class="inp" type="email" name="email" value="${esc(p.email)}" required ${p.auth_id ? 'readonly' : ''}>${p.auth_id ? '<small style="font-weight:400;color:var(--suave)">Já tem conta criada com este e-mail.</small>' : ''}</label>
+<label class="campo">Unidade<select class="inp" name="unidade">${opt(p.unidade)}</select></label>
+<label class="campo">Começou em<input class="inp" type="date" name="inicio" value="${p.inicio || ''}"><small style="font-weight:400;color:var(--suave)">Opcional. A partir deste mês entra nos lançamentos e na média.</small></label>
+<fieldset style="border:1px solid var(--linha);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px"><legend style="font-weight:700;color:var(--madeira)">Permissões</legend>
+<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_vendedor" ${p.is_vendedor ? 'checked' : ''}><span><b>Vendedor</b><br><small style="color:var(--suave)">Comissão lançada todo mês. Vê só os próprios números.</small></span></label>
+<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_financeiro" ${p.is_financeiro ? 'checked' : ''}><span><b>Financeiro</b><br><small style="color:var(--suave)">Vê todas as comissões a pagar e marca os pagamentos.</small></span></label>
+<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_admin" ${p.is_admin ? 'checked' : ''} ${eu ? 'disabled' : ''}><span><b>Administrador</b><br><small style="color:var(--suave)">Acesso completo: lança, fecha o mês e gerencia pessoas.</small></span></label></fieldset>
+<fieldset style="border:1px solid #EBD77A;background:var(--sol-bg);border-radius:12px;padding:12px;display:flex;flex-wrap:wrap;gap:10px"><legend style="font-weight:700;color:var(--madeira)">Comissão geral (opcional)</legend>
+<small style="flex:1 1 100%;color:#5C4A00">Para quem não é de vendas: percentual sobre o vendido da unidade, só se ela bater a meta da loja. A pessoa vê só a própria comissão.</small>
+<label class="campo" style="flex:1 1 120px">Percentual (%)<input class="inp num" name="pct_geral" inputmode="decimal" value="${p.pct_geral != null ? String(p.pct_geral).replace('.', ',') : ''}" placeholder="ex.: 0,03"></label>
+<label class="campo" style="flex:2 1 200px">Calculado sobre<select class="inp" name="base_geral">${opt(p.base_geral)}</select></label></fieldset>
+${novo ? '' : `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="check" name="ativo" ${p.ativo ? 'checked' : ''} ${eu ? 'disabled' : ''}> Acesso ativo</label>`}
+<div class="acoes" style="justify-content:flex-end"><button type="button" class="btn sec" data-x>Cancelar</button><button class="btn" type="submit">${novo ? 'Cadastrar' : 'Salvar'}</button></div></form>`;
+  document.body.appendChild(w);
+  w.querySelector('[data-x]').onclick = () => w.remove();
+  w.onclick = (e) => { if (e.target === w) w.remove(); };
+  w.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    const pctTxt = String(f.get('pct_geral') || '').trim(); const pct = pctTxt ? Number(pctTxt.replace(',', '.')) : null;
+    if (pctTxt && (!isFinite(pct) || pct < 0 || pct > 100)) { toast('Percentual inválido.'); return; }
+    if (pct && !f.get('base_geral')) { toast('Escolha a unidade da comissão geral.'); return; }
+    const up = { nome: String(f.get('nome')).trim(), unidade: f.get('unidade') || null, inicio: f.get('inicio') || null, is_vendedor: !!f.get('is_vendedor'), is_financeiro: !!f.get('is_financeiro'), pct_geral: pct || null, base_geral: pct ? f.get('base_geral') : null };
+    if (!p.auth_id) up.email = String(f.get('email')).trim().toLowerCase();
+    if (!eu) { up.is_admin = !!f.get('is_admin'); if (!novo) up.ativo = !!f.get('ativo'); }
+    if (up.is_vendedor && !up.unidade) { toast('Vendedor precisa de uma unidade.'); return; }
+    try {
+      if (novo) await q(sb.from('pessoas').insert(up)); else await q(sb.from('pessoas').update(up).eq('id', p.id));
+      w.remove(); toast(novo ? 'Pessoa cadastrada! Agora copie o convite.' : 'Salvo!'); render();
+    } catch (err) { if (/duplicate|unique/i.test(err.message || '')) toast('Já existe alguém com este e-mail.', 4000); else erro(err); }
+  };
+}
+
+/* ---------------- roteador ---------------- */
+const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, geral: vGeral, pagar: vPagar, pessoas: vPessoas, meu: vMeu };
+async function render() {
+  if (S.recuperando) return vLogin('recuperar');
+  if (!S.session) return vLogin();
+  if (!S.me) { $app.innerHTML = '<div class="carregando">Carregando…</div>'; return; }
+  let r = (location.hash.replace(/^#\/?/, '') || '').split('?')[0];
+  const ok = menu().map((x) => x[0]);
+  if (!ok.includes(r)) { r = rotaPadrao(); if (r !== 'sem-acesso' && location.hash !== '#/' + r) { history.replaceState(null, '', '#/' + r); } }
+  if (r === 'sem-acesso') { $app.innerHTML = `<div class="login-form" style="min-height:100vh"><div class="box card pad" style="text-align:center"><img src="assets/logo.png" alt=""><h1 style="font-size:26px">Acesso ainda não liberado</h1><p style="color:var(--suave)">Seu login existe, mas o administrador ainda não definiu o seu perfil. Fale com ele.</p><button class="btn sec" id="sair">Sair</button></div></div>`; document.getElementById('sair').onclick = () => sb.auth.signOut(); return; }
+  try { await ROTAS[r](); } catch (e) { erro(e); $app.querySelector('.wrap') || ($app.innerHTML = `<div class="carregando">Não foi possível carregar. ${esc(e.message || e)}<br><br><button class="btn" onclick="location.reload()">Tentar de novo</button></div>`); }
+}
+async function carregarMe() {
+  const { data, error } = await sb.from('pessoas').select('*').eq('auth_id', S.session.user.id).maybeSingle();
+  if (error) { erro(error); return; }
+  if (!data || !data.ativo) { S.me = { id: S.session.user.id, nome: '', ativo: false }; } else S.me = data;
+}
+async function boot() {
+  const { data } = await sb.auth.getSession(); S.session = data.session;
+  if (S.session) await carregarMe();
+  render();
+}
+sb.auth.onAuthStateChange(async (ev, session) => {
+  if (ev === 'PASSWORD_RECOVERY') { S.session = session; S.recuperando = true; render(); return; }
+  if (ev === 'USER_UPDATED') S.recuperando = false;
+  const mudou = (session && session.user.id) !== (S.session && S.session.user.id);
+  S.session = session;
+  if (!session) { S.me = null; render(); return; }
+  if (mudou || !S.me) { await carregarMe(); render(); }
+});
+window.addEventListener('hashchange', () => { if (S.session && S.me) render(); });
+boot();
+})();
