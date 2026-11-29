@@ -91,8 +91,8 @@ function shell(rota, html) {
   const side = it.map(([r, i, l]) => `<a href="#/${r}" class="${r === rota ? 'on' : ''}">${ic(i)}<span>${l}</span></a>`).join('');
   const mob = it.filter((x) => x[0] !== 'pagar' || !me.is_admin).slice(0, 5).map(([r, i, , c]) => `<a href="#/${r}" class="${r === rota ? 'on' : ''}"><span class="i">${ic(i, 22)}</span>${c}</a>`).join('');
   $app.innerHTML = `<div class="shell">
-<header class="mtop"><img src="assets/simbolo.png" alt="Rede do Campo"><div style="display:flex;align-items:center;gap:6px"><span class="avatar" title="${esc(me.nome)}">${ini}</span><button class="icon-btn" data-sair aria-label="Sair">${ic('logout')}</button></div></header>
-<aside class="side"><div class="logo"><img src="assets/logo.png" alt="Rede do Campo · Trato Bom"></div><div class="rot">Comissões</div><nav>${side}</nav>
+<header class="mtop"><img src="simbolo.png" alt="Rede do Campo"><div style="display:flex;align-items:center;gap:6px"><span class="avatar" title="${esc(me.nome)}">${ini}</span><button class="icon-btn" data-sair aria-label="Sair">${ic('logout')}</button></div></header>
+<aside class="side"><div class="logo"><img src="logo.png" alt="Rede do Campo · Trato Bom"></div><div class="rot">Comissões</div><nav>${side}</nav>
 <div class="eu"><span class="avatar">${ini}</span><div class="nm">${esc(me.nome)}<small>${papel}</small></div><button class="icon-btn" data-sair aria-label="Sair" style="color:#B8D4B9">${ic('logout', 18)}</button></div></aside>
 <main class="main"><div class="wrap">${html}</div></main>
 ${it.length > 1 ? `<nav class="mnav" aria-label="Menu">${mob}</nav>` : ''}</div>`;
@@ -110,7 +110,7 @@ async function vLogin(modo) {
   $app.innerHTML = `<div class="login">
 <section class="login-hero"><div class="txt"><small>Sistema interno · Comissões</small><h2>Suas vendas e comissões, de onde você estiver.</h2><p>Acompanhe sua meta, o que já vendeu no mês e o histórico de comissões, no computador ou no celular.</p></div>
 <svg width="100%" height="160" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true"><circle cx="250" cy="70" r="34" fill="#F1D016"/><path d="M0 78 C90 48 190 46 300 72 L400 96 L400 120 L0 120 Z" fill="#B9C82C"/><path d="M60 120 C150 70 260 52 400 70 L400 120 Z" fill="#2E9E3E"/><path d="M180 120 C260 92 330 86 400 92 L400 120 Z" fill="#0E6B34"/></svg></section>
-<section class="login-form"><div class="box"><img src="assets/logo.png" alt="Rede do Campo · Trato Bom">
+<section class="login-form"><div class="box"><img src="logo.png" alt="Rede do Campo · Trato Bom">
 <form class="card pad" id="f" style="display:flex;flex-direction:column;gap:14px;padding:28px">
 <h1 style="font-size:30px">${rec ? 'Criar nova senha' : cad ? 'Primeiro acesso' : 'Entrar'}</h1>
 ${cad ? '<p style="margin:0;color:var(--suave);font-size:14px">Use o e-mail que o administrador cadastrou e crie a sua senha.</p>' : ''}
@@ -250,7 +250,7 @@ async function vFechamento() {
   const falta = d.vend.filter((p) => !d.L[p.id] || d.L[p.id].vendido == null || d.L[p.id].comissao == null);
   const prazo = d.m.prazo || quintoDiaUtil(S.mes); const fechado = d.m.status === 'fechado';
   shell('fechamento', `${topo('Relatórios e fechamento', 'O quadro do mês, calculado automaticamente', `<button class="btn sec" id="imprimir">${ic('print', 18)} Imprimir / PDF</button>`)}
-<div class="so-print"><img src="assets/logo.png" alt="" style="width:180px"><h2>Fechamento de comissões — ${mesLabel(S.mes)}${d.m.versao > 1 ? ' (versão corrigida ' + d.m.versao + ')' : ''}</h2><p>Pagamento até ${dataBR(prazo)}</p></div>
+<div class="so-print"><img src="logo.png" alt="" style="width:180px"><h2>Fechamento de comissões — ${mesLabel(S.mes)}${d.m.versao > 1 ? ' (versão corrigida ' + d.m.versao + ')' : ''}</h2><p>Pagamento até ${dataBR(prazo)}</p></div>
 <div class="grid nao-print" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
 <div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${statusChip(d.m)}<span style="color:var(--suave)">${mesLabel(S.mes)}${d.m.versao > 1 ? ' · versão ' + d.m.versao : ''}</span></div>
 <h2 style="font-size:28px">Fechamento do mês</h2>
@@ -412,7 +412,7 @@ async function render() {
   let r = (location.hash.replace(/^#\/?/, '') || '').split('?')[0];
   const ok = menu().map((x) => x[0]);
   if (!ok.includes(r)) { r = rotaPadrao(); if (r !== 'sem-acesso' && location.hash !== '#/' + r) { history.replaceState(null, '', '#/' + r); } }
-  if (r === 'sem-acesso') { $app.innerHTML = `<div class="login-form" style="min-height:100vh"><div class="box card pad" style="text-align:center"><img src="assets/logo.png" alt=""><h1 style="font-size:26px">Acesso ainda não liberado</h1><p style="color:var(--suave)">Seu login existe, mas o administrador ainda não definiu o seu perfil. Fale com ele.</p><button class="btn sec" id="sair">Sair</button></div></div>`; document.getElementById('sair').onclick = () => sb.auth.signOut(); return; }
+  if (r === 'sem-acesso') { $app.innerHTML = `<div class="login-form" style="min-height:100vh"><div class="box card pad" style="text-align:center"><img src="logo.png" alt=""><h1 style="font-size:26px">Acesso ainda não liberado</h1><p style="color:var(--suave)">Seu login existe, mas o administrador ainda não definiu o seu perfil. Fale com ele.</p><button class="btn sec" id="sair">Sair</button></div></div>`; document.getElementById('sair').onclick = () => sb.auth.signOut(); return; }
   try { await ROTAS[r](); } catch (e) { erro(e); $app.querySelector('.wrap') || ($app.innerHTML = `<div class="carregando">Não foi possível carregar. ${esc(e.message || e)}<br><br><button class="btn" onclick="location.reload()">Tentar de novo</button></div>`); }
 }
 async function carregarMe() {
