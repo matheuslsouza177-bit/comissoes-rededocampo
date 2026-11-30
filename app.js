@@ -281,6 +281,48 @@ function tabelaGeral(geral) {
 <div class="desk tab-wrap"><table><thead><tr><th>Colaborador</th><th>Unidade-base</th><th class="r">Meta da loja</th><th class="r">Vendido</th><th class="r">Percentual</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div></div>`;
 }
 
+/* ---------------- Modelo de e-mail com a cara do sistema (HTML compatível com Gmail/Outlook) ---------------- */
+function emailHTML(o) {
+  const logo = new URL('logo.png', location.href).href, site = SITE();
+  const F = "font-family:Barlow,Arial,Helvetica,sans-serif", FC = "font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif";
+  const linhas = (o.linhas || []).map(([r, v, cor]) => `<tr><td style="${F};padding:10px 0;border-bottom:1px solid #F0ECE2;color:#6B6358;font-size:15px">${esc(r)}</td><td align="right" style="${F};padding:10px 0;border-bottom:1px solid #F0ECE2;font-size:16px;font-weight:700;color:${cor || '#3B2616'}">${esc(v)}</td></tr>`).join('');
+  const barra = o.barra != null ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 4px"><tr><td style="background:#ECE8DC;border-radius:999px;height:12px;line-height:12px;font-size:0"><table role="presentation" width="${Math.max(2, Math.min(100, Math.round(o.barra)))}%" cellpadding="0" cellspacing="0"><tr><td style="background:${o.barra >= 100 ? '#2E9E3E' : '#B9C82C'};border-radius:999px;height:12px;line-height:12px;font-size:0">&nbsp;</td></tr></table></td></tr></table><div style="${F};font-size:13px;color:#6B6358;text-align:right">${Math.round(o.barra)}% da meta</div>` : '';
+  const dest = o.destaque ? `<div style="${F};margin:18px 0 0;padding:14px 16px;border-radius:12px;background:${o.destaque.ok ? '#E2F0E1' : '#FCF3C4'};color:${o.destaque.ok ? '#0B5A2B' : '#5C4A00'};font-size:17px;font-weight:700">${esc(o.destaque.texto)}</div>` : '';
+  const pars = (o.paragrafos || []).map((t) => `<p style="${F};margin:14px 0 0;font-size:15px;line-height:1.55;color:#2B2620">${esc(t).replace(/\n/g, '<br>')}</p>`).join('');
+  const frase = o.frase ? `<p style="${F};margin:16px 0 0;font-size:16px;line-height:1.5;color:#0E6B34;font-weight:600;font-style:italic">${esc(o.frase)}</p>` : '';
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.titulo)}</title></head>
+<body style="margin:0;padding:0;background:#F6F4EE">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F4EE"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
+<tr><td style="background:#0B3D22;border-radius:18px 18px 0 0;padding:22px 24px" align="center"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#ffffff;border-radius:14px;padding:10px 18px"><img src="${logo}" width="170" alt="Rede do Campo · Trato Bom" style="display:block;width:170px;height:auto;border:0"></td></tr></table>
+<div style="${FC};margin-top:14px;color:#B9C82C;font-size:13px;letter-spacing:2px;text-transform:uppercase;font-weight:600">${esc(o.etiqueta || 'Comissões')}</div></td></tr>
+<tr><td style="background:#ffffff;border:1px solid #E7E2D6;border-top:0;border-radius:0 0 18px 18px;padding:26px 24px">
+<h1 style="${FC};margin:0;color:#3B2616;font-size:28px;line-height:1.15">${esc(o.titulo)}</h1>
+${o.saudacao ? `<p style="${F};margin:12px 0 0;font-size:16px;color:#2B2620">${esc(o.saudacao)}</p>` : ''}
+${o.intro ? `<p style="${F};margin:8px 0 0;font-size:15px;color:#6B6358">${esc(o.intro)}</p>` : ''}
+${linhas ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px">${linhas}</table>` : ''}
+${barra}${dest}${pars}${frase}
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr><td style="background:#0E6B34;border-radius:10px"><a href="${site}" style="${F};display:inline-block;padding:12px 22px;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none">Abrir o sistema de comissões</a></td></tr></table>
+</td></tr>
+<tr><td align="center" style="${F};padding:16px 8px;color:#6B6358;font-size:13px"><b style="color:#0B3D22">Rede do Campo - Trato Bom</b><br>Matriz Itanhandu · Filial Pouso Alto</td></tr>
+</table></td></tr></table></body></html>`;
+}
+// Envio direto pelo Brevo (função "enviar-email" no Supabase). Devolve o resultado ou null se não deu.
+async function enviarDireto(msgs) {
+  try {
+    const { data, error } = await sb.functions.invoke('enviar-email', { body: { mensagens: msgs } });
+    if (error) { let j = null; try { j = await error.context.json(); } catch (e) {}
+      const c = String((j && j.erro) || error.message || '');
+      toast(/NAO_CONFIGURADO/.test(c) ? 'O envio direto ainda não foi configurado (falta a chave do Brevo no Supabase). Por enquanto use o botão Gmail.'
+        : /SO_ADMIN/.test(c) ? 'Só o administrador pode enviar.'
+        : /Failed to send|not found|404|fetch/i.test(c) ? 'O envio direto ainda não foi instalado no Supabase. Por enquanto use o botão Gmail.'
+        : 'Não foi possível enviar: ' + c, 8000); return null; }
+    const falhas = (data.resultados || []).filter((r) => !r.ok);
+    if (falhas.length) toast(`${data.enviados} enviado(s) e ${falhas.length} com erro: ${falhas.map((f) => (f.para || []).join(', ') + ' (' + String(f.erro || '').slice(0, 80) + ')').join('; ')}`, 10000);
+    return data;
+  } catch (e) { erro(e); return null; }
+}
+
 /* ---------------- E-mail (versão simples: abre o Gmail com o e-mail já escrito) ----------------
    Nada é enviado sozinho: o Gmail abre numa aba nova e você confere e clica em Enviar. */
 function gmail({ to, bcc, su, body }) {
@@ -305,7 +347,11 @@ function emailComissao(x, m) {
   if (g) linhas.push(`Comissão geral (${pctTxt(g.pct)}% sobre ${curtoUnid(g.base)}): ${brl(g.valor)}${g.bateu ? '' : ' — a unidade não bateu a meta da loja neste mês'}`);
   if (l && g) linhas.push(`Total a receber: ${brl(x.total)}`);
   const aviso = m.status === 'fechado' ? `Pagamento até ${dataBR(prazo)}.` : 'Atenção: o mês ainda está em conferência e os valores podem mudar até o fechamento.';
-  return { to: p.email, su: `Sua comissão de ${mesLabel(S.mes)}${m.versao > 1 && m.status === 'fechado' ? ' (versão corrigida)' : ''} · Rede do Campo`,
+  const lin = []; if (l) { lin.push(['Meta do mês', l.meta != null ? brl(l.meta) : '—'], ['Total vendido', brl(l.vendido)], ['Comissão de vendas', l.comissao != null ? brl(l.comissao) : 'ainda não lançada', '#0E6B34']); }
+  if (g) lin.push([`Comissão geral (${pctTxt(g.pct)}% sobre ${curtoUnid(g.base)})`, brl(g.valor), '#0E6B34']);
+  const html = emailHTML({ titulo: `Sua comissão de ${mesLabel(S.mes)}`, saudacao: `Olá, ${p.nome.split(' ')[0]}!`, linhas: lin, barra: l ? pctN(l.vendido, l.meta) : null,
+    destaque: { ok: m.status === 'fechado', texto: (l && g ? `Total a receber: ${brl(x.total)} · ` : '') + aviso }, paragrafos: g && !g.bateu ? ['A unidade não bateu a meta da loja neste mês, por isso a comissão geral ficou zerada.'] : [] });
+  return { html, to: p.email, su: `Sua comissão de ${mesLabel(S.mes)}${m.versao > 1 && m.status === 'fechado' ? ' (versão corrigida)' : ''} · Rede do Campo`,
     body: `Olá, ${p.nome.split(' ')[0]}!\n\nSeu fechamento de comissões de ${mesLabel(S.mes)}:\n\n${linhas.join('\n')}\n\n${aviso}\n\nVeja os detalhes no sistema: ${SITE()}${assinatura()}` };
 }
 function emailFinanceiro(d, lista) {
@@ -316,7 +362,10 @@ function emailFinanceiro(d, lista) {
     if (!li.length) return ''; const t = li.reduce((a, v) => a + v[1], 0);
     return `${u.nome.toUpperCase()}\n${li.map(([n, v]) => `  ${n}: ${brl(v)}`).join('\n')}\n  Total ${curtoUnid(u.id)}: ${brl(t)}`; }).filter(Boolean);
   const total = lista.reduce((a, x) => a + (x.l ? Number(x.l.comissao) || 0 : 0) + (x.g ? Number(x.g.valor) || 0 : 0), 0);
-  return { fin, to: fin.map((p) => p.email).join(','), su: `Comissões a pagar · ${mesLabel(S.mes)}${d.m.versao > 1 ? ' (versão corrigida)' : ''}`,
+  const linF = []; S.unidades.forEach((u) => { let t = 0; lista.forEach((x) => { if (x.l && x.p.unidade === u.id) t += Number(x.l.comissao) || 0; if (x.g && x.g.base === u.id) t += Number(x.g.valor) || 0; }); if (t) linF.push([u.nome, brl(t)]); });
+  const html = emailHTML({ titulo: `Comissões a pagar · ${mesLabel(S.mes)}`, etiqueta: 'Financeiro', saudacao: `Olá${fin.length === 1 ? ', ' + fin[0].nome.split(' ')[0] : ''}!`, intro: `O fechamento de comissões de ${mesLabel(S.mes)} está liberado.`,
+    linhas: [...linF, ['Total a pagar', brl(total), '#0E6B34']], destaque: { ok: true, texto: `Prazo de pagamento: ${dataBR(prazo)}` }, paragrafos: [blocos.join('\n\n'), 'No sistema você vê o relatório completo, imprime ou salva em PDF e marca cada pagamento como pago.'] });
+  return { html, fin, to: fin.map((p) => p.email).join(','), su: `Comissões a pagar · ${mesLabel(S.mes)}${d.m.versao > 1 ? ' (versão corrigida)' : ''}`,
     body: `Olá${fin.length === 1 ? ', ' + fin[0].nome.split(' ')[0] : ''}!\n\nO fechamento de comissões de ${mesLabel(S.mes)} está liberado.\n\n${blocos.join('\n\n')}\n\nTOTAL A PAGAR: ${brl(total)}\nPrazo de pagamento: ${dataBR(prazo)}\n\nNo sistema você vê o relatório completo, imprime ou salva em PDF e marca cada pagamento como pago: ${SITE()}#/pagar${assinatura()}` };
 }
 
@@ -349,7 +398,10 @@ function textoFalta(x, d, i) {
   const quando = dias === 0 ? 'Hoje é o último dia do mês. ' : dias === 1 ? 'Amanhã é o último dia do mês. ' : dias > 1 ? `Faltam ${dias} dias para o fim do mês. ` : '';
   const frase = (batida ? FRASES_BATIDA : FRASES_FALTA)[i % (batida ? FRASES_BATIDA : FRASES_FALTA).length];
   const corpo = `Olá, ${p.nome.split(' ')[0]}!\n\nSeus números de ${mesLabel(S.mes)}${ate ? ` (vendas até ${ate})` : ''}:\n\nMeta do mês: ${brl(meta)}\nVendido até agora: ${brl(v)} (${Math.round(pctN(v, meta))}% da meta)\n${batida ? `Meta batida! Você já passou ${brl(-falta)} da meta.` : `Falta para bater a meta: ${brl(falta)}`}\n\n${quando}${frase}`;
-  return { to: p.email, su: batida ? `Meta batida em ${mesLabel(S.mes)}! · Rede do Campo` : `Faltam ${brl(falta)} para a sua meta de ${mesLabel(S.mes)}`, body: `${corpo}\n\nRede do Campo - Trato Bom`, whats: `${corpo}\n\nRede do Campo - Trato Bom` };
+  const html = emailHTML({ titulo: batida ? `Meta batida em ${mesLabel(S.mes)}!` : `Falta pouco para a sua meta`, saudacao: `Olá, ${p.nome.split(' ')[0]}!`, intro: `Seus números de ${mesLabel(S.mes)}${ate ? ` (vendas até ${ate})` : ''}:`,
+    linhas: [['Meta do mês', brl(meta)], ['Vendido até agora', brl(v), '#0E6B34']], barra: pctN(v, meta),
+    destaque: { ok: batida, texto: batida ? `Meta batida! Você já passou ${brl(-falta)} da meta.` : `Falta para bater a meta: ${brl(falta)}` }, paragrafos: quando ? [quando.trim()] : [], frase });
+  return { html, to: p.email, su: batida ? `Meta batida em ${mesLabel(S.mes)}! · Rede do Campo` : `Faltam ${brl(falta)} para a sua meta de ${mesLabel(S.mes)}`, body: `${corpo}\n\nRede do Campo - Trato Bom`, whats: `${corpo}\n\nRede do Campo - Trato Bom` };
 }
 
 async function vFechamento() {
@@ -377,8 +429,8 @@ ${(() => { const falta = S._emTipo === 'falta'; const lista = falta ? listaFalta
   return `<div class="card nao-print" style="margin-bottom:16px"><div class="pad" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center"><div style="flex:1 1 280px"><h2 style="font-size:23px">Enviar mensagens</h2>
 <div class="abas" role="tablist" style="margin:8px 0"><button role="tab" data-emt="fecha" class="${falta ? '' : 'on'}">Fechamento da comissão</button><button role="tab" data-emt="falta" class="${falta ? 'on' : ''}">Quanto falta para a meta</button></div>
 <small style="color:var(--suave)">${falta ? 'Para cada vendedor com meta: quanto já vendeu (último relatório importado), quanto falta e uma frase motivacional. Clique em <b>Copiar</b> e cole no WhatsApp da pessoa (ou use o e-mail). A mensagem é montada na hora, com os números da última importação.' : 'Cada botão abre o Gmail com o e-mail já escrito. Você confere e clica em Enviar.' + (fechado ? '' : ' <b style="color:var(--alerta-fg)">O mês ainda está aberto: o e-mail avisa que os valores podem mudar.</b>')}</small></div>
-<div class="acoes"><button class="btn sec" id="em-todos">${ic('user', 18)} Enviar para todos · <span id="em-cont">${lista.length ? '1 de ' + lista.length : 'ninguém'}</span></button>${falta ? '' : `<button class="btn sec" id="em-fin">${ic('coin', 18)} Enviar ao financeiro</button>`}</div></div>
-${lista.map((x, i) => `<div class="lin" style="flex-wrap:wrap"><div class="t"><b>${esc(x.p.nome)}</b><small>${falta ? `meta ${brl(x.l.meta)} · vendido ${brl(x.l.vendido || 0)} · ${Number(x.l.vendido || 0) >= Number(x.l.meta) ? '<b style="color:var(--ok-fg)">meta batida</b>' : 'falta ' + brl(Number(x.l.meta) - Number(x.l.vendido || 0))}` : `${x.l ? 'vendas ' + (x.l.comissao != null ? brl(x.l.comissao) : '—') : ''}${x.l && x.g ? ' · ' : ''}${x.g ? 'comissão geral ' + brl(x.g.valor) : ''}`}</small></div><span class="chip ok" data-em-ok="${i}" style="display:none">${ic('check', 12)} aberto</span><div style="display:flex;gap:8px;flex-wrap:wrap">${falta ? `<button class="btn" data-copia="${i}" style="min-height:38px" aria-label="Copiar a mensagem de ${esc(x.p.nome)}">Copiar</button>` : ''}${falta && celZap(x.p) ? `<button class="btn sec" data-zap="${i}" style="min-height:38px" aria-label="WhatsApp para ${esc(x.p.nome)}">WhatsApp</button>` : ''}<button class="btn sec" data-em="${i}" style="min-height:38px" aria-label="Abrir e-mail para ${esc(x.p.nome)}">${ic('edit', 16)} E-mail</button></div></div>`).join('') || '<div class="vazio">Nenhum vendedor com meta neste mês.</div>'}</div>`; })()}
+<div class="acoes">${lista.length ? `<button class="btn" id="em-dir">${ic('check', 18)} Enviar e-mail para todos (${lista.length})</button>` : ''}<button class="btn sec" id="em-todos">Gmail, um por um · <span id="em-cont">${lista.length ? '1 de ' + lista.length : 'ninguém'}</span></button>${falta ? '' : `<button class="btn sec" id="em-fin">${ic('coin', 18)} Enviar ao financeiro</button>`}</div></div>
+${lista.map((x, i) => `<div class="lin" style="flex-wrap:wrap"><div class="t"><b>${esc(x.p.nome)}</b><small>${falta ? `meta ${brl(x.l.meta)} · vendido ${brl(x.l.vendido || 0)} · ${Number(x.l.vendido || 0) >= Number(x.l.meta) ? '<b style="color:var(--ok-fg)">meta batida</b>' : 'falta ' + brl(Number(x.l.meta) - Number(x.l.vendido || 0))}` : `${x.l ? 'vendas ' + (x.l.comissao != null ? brl(x.l.comissao) : '—') : ''}${x.l && x.g ? ' · ' : ''}${x.g ? 'comissão geral ' + brl(x.g.valor) : ''}`}</small></div><span class="chip ok" data-em-ok="${i}" style="display:none">${ic('check', 12)} aberto</span><div style="display:flex;gap:8px;flex-wrap:wrap">${falta ? `<button class="btn" data-copia="${i}" style="min-height:38px" aria-label="Copiar a mensagem de ${esc(x.p.nome)}">Copiar</button>` : ''}${falta && celZap(x.p) ? `<button class="btn sec" data-zap="${i}" style="min-height:38px" aria-label="WhatsApp para ${esc(x.p.nome)}">WhatsApp</button>` : ''}<button class="btn sec" data-env="${i}" style="min-height:38px" aria-label="Enviar e-mail agora para ${esc(x.p.nome)}">${ic('check', 16)} Enviar e-mail</button><button class="btn sec" data-em="${i}" style="min-height:38px" title="Abrir no Gmail para conferir antes de enviar" aria-label="Abrir no Gmail para ${esc(x.p.nome)}">Gmail</button></div></div>`).join('') || '<div class="vazio">Nenhum vendedor com meta neste mês.</div>'}</div>`; })()}
 <div class="so-print"><p><b>Total a pagar: ${brl(T.com + G)}</b> (vendas ${brl(T.com)} + comissão geral ${brl(G)})</p></div>
 <p style="font-size:13px;color:var(--suave)">* média com menos de 3 meses (vendedor novo).</p>
 ${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin-bottom:6px">Registro de alterações</h2>${alt.map((a) => `<div style="padding:8px 0;border-bottom:1px solid #F0ECE2;font-size:14px"><small style="color:var(--suave)">${new Date(a.em).toLocaleString('pt-BR')}</small><div>${esc(a.descricao)}</div></div>`).join('')}</div>` : ''}`);
@@ -386,10 +438,21 @@ ${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin
   document.getElementById('imprimir').onclick = () => window.print();
   const modoFalta = S._emTipo === 'falta'; const lista = modoFalta ? listaFalta(d) : destinatariosComissao(d); const abertos = new Set();
   $app.querySelectorAll('[data-emt]').forEach((b) => (b.onclick = () => { S._emTipo = b.dataset.emt; render(); }));
-  const marca = (i) => { abertos.add(i); const ok = $app.querySelector(`[data-em-ok="${i}"]`); if (ok) ok.style.display = '';
+  const marca = (i, txt) => { abertos.add(i); const ok = $app.querySelector(`[data-em-ok="${i}"]`); if (ok) { ok.style.display = ''; if (txt) ok.innerHTML = ic('check', 12) + ' ' + txt; }
     const prox = lista.findIndex((_, k) => !abertos.has(k)); const c = document.getElementById('em-cont'); if (c) c.textContent = prox < 0 ? 'todos abertos' : `${prox + 1} de ${lista.length}`; };
   const abre = (i) => { gmail(modoFalta ? textoFalta(lista[i], d, i) : emailComissao(lista[i], d.m)); marca(i); };
   $app.querySelectorAll('[data-em]').forEach((b) => (b.onclick = () => abre(Number(b.dataset.em))));
+  const msgDe = (i) => { const e = modoFalta ? textoFalta(lista[i], d, i) : emailComissao(lista[i], d.m); return { para: e.to, assunto: e.su, texto: e.body, html: e.html, tipo: modoFalta ? 'falta' : 'comissao' }; };
+  $app.querySelectorAll('[data-env]').forEach((b) => (b.onclick = async () => { const i = Number(b.dataset.env);
+    if (!confirm(`Enviar agora o e-mail para ${lista[i].p.nome} (${lista[i].p.email})?`)) return;
+    b.disabled = true; b.textContent = 'Enviando…'; const r = await enviarDireto([msgDe(i)]); b.disabled = false;
+    if (r && r.enviados) { marca(i, 'enviado'); b.textContent = 'Enviado ✓'; toast(`E-mail enviado para ${lista[i].p.nome.split(' ')[0]}.`); } else b.innerHTML = `${ic('check', 16)} Enviar e-mail`; }));
+  const edir = document.getElementById('em-dir');
+  if (edir) edir.onclick = async () => {
+    if (!confirm(`Enviar ${lista.length} e-mails agora?\n\nCada pessoa recebe um e-mail separado, só com os próprios valores.`)) return;
+    edir.disabled = true; edir.textContent = 'Enviando…'; const r = await enviarDireto(lista.map((_, i) => msgDe(i))); edir.disabled = false;
+    if (r) { (r.resultados || []).forEach((x, i) => x.ok && marca(i, 'enviado')); edir.innerHTML = `${ic('check', 18)} Enviados ${r.enviados} de ${lista.length}`; if (r.enviados === lista.length) toast(`Pronto! ${r.enviados} e-mails enviados.`, 5000); }
+    else edir.innerHTML = `${ic('check', 18)} Enviar e-mail para todos (${lista.length})`; };
   $app.querySelectorAll('[data-zap]').forEach((b) => (b.onclick = () => { const i = Number(b.dataset.zap);
     window.open(`https://wa.me/55${celZap(lista[i].p)}?text=${encodeURIComponent(textoFalta(lista[i], d, i).whats)}`, '_blank', 'noopener'); marca(i); }));
   $app.querySelectorAll('[data-copia]').forEach((b) => (b.onclick = async () => { const i = Number(b.dataset.copia); const t = textoFalta(lista[i], d, i).whats;
@@ -401,10 +464,12 @@ ${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin
     if (!abertos.size) toast('Abre um e-mail por vez. Envie no Gmail e volte aqui para abrir o próximo.', 5000);
     abre(prox); };
   const ef = document.getElementById('em-fin');
-  if (ef) ef.onclick = () => { const e = emailFinanceiro(d, lista);
+  if (ef) ef.onclick = async () => { const e = emailFinanceiro(d, lista);
     if (!e.fin.length) { toast('Ninguém com perfil Financeiro cadastrado.'); return; }
     if (!fechado && !confirm(`${mesLabel(S.mes)} ainda não foi fechado. Mandar o relatório ao financeiro mesmo assim?`)) return;
-    gmail(e); };
+    if (!confirm(`Enviar agora o relatório para ${e.fin.map((p) => p.nome).join(', ')}?`)) return;
+    const r = await enviarDireto(e.fin.map((p) => ({ para: p.email, assunto: e.su, texto: e.body, html: e.html, tipo: 'financeiro' })));
+    if (r && r.enviados) toast('Relatório enviado ao financeiro.', 4000); else if (confirm('Não deu para enviar direto. Abrir no Gmail?')) gmail(e); };
   const salvaMes = async (status) => q(sb.from('meses').upsert({ mes: S.mes, status, prazo: document.getElementById('prazo').value || null }, { onConflict: 'mes' }));
   const f = document.getElementById('fechar');
   if (f) f.onclick = async () => {
@@ -569,8 +634,12 @@ ${arq.length ? `<details style="padding:8px 16px 14px"><summary style="cursor:po
       if (f.get('email')) {  // o Gmail só pode abrir com um clique, por isso a janelinha
         const dest = ps.filter((p) => p.id !== S.me.id && ehPara({ destino: d, alvo: al }, p) && p.email);
         const w = document.createElement('div'); w.className = 'modal-fundo';
-        w.innerHTML = `<div class="modal"><h2 style="font-size:24px">Aviso publicado</h2><p style="color:var(--suave)">Agora abra o e-mail no Gmail: vai para ${dest.length} pessoa(s) em cópia oculta (ninguém vê o e-mail dos outros).</p><div class="acoes" style="justify-content:flex-end"><button class="btn sec" data-x>Agora não</button><button class="btn" data-g>${ic('edit', 18)} Abrir no Gmail</button></div></div>`;
+        w.innerHTML = `<div class="modal"><h2 style="font-size:24px">Aviso publicado</h2><p style="color:var(--suave)">Enviar agora por e-mail para ${dest.length} pessoa(s)? Cada uma recebe um e-mail separado. (Ou abra no Gmail, com todos em cópia oculta.)</p><div class="acoes" style="justify-content:flex-end"><button class="btn sec" data-x>Agora não</button><button class="btn sec" data-g>Abrir no Gmail</button><button class="btn" data-dir>${ic('check', 18)} Enviar agora</button></div></div>`;
         document.body.appendChild(w); w.onclick = (ev) => { if (ev.target === w || ev.target.closest('[data-x]')) w.remove(); };
+        w.querySelector('[data-dir]').onclick = async (ev) => { ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Enviando…';
+          const html = emailHTML({ titulo, etiqueta: 'Aviso', paragrafos: [mensagem] });
+          const r = await enviarDireto(dest.map((p) => ({ para: p.email, assunto: titulo + ' · Rede do Campo', texto: mensagem + `\n\nVeja também no sistema: ${SITE()}\n\nRede do Campo - Trato Bom`, html, tipo: 'aviso' })));
+          w.remove(); if (r && r.enviados) toast(`Aviso enviado por e-mail para ${r.enviados} pessoa(s).`, 4000); };
         w.querySelector('[data-g]').onclick = () => { gmail({ to: S.me.email, bcc: dest.map((p) => p.email).join(','), su: titulo + ' · Rede do Campo', body: mensagem + `\n\nVeja também no sistema: ${SITE()}` + assinatura() }); w.remove(); };
       } } catch (err) { erro(err); bt.disabled = false; }
   };
