@@ -391,6 +391,32 @@ function listaFalta(d) {
   return d.pessoas.filter((p) => comissionado(p) && ativoNoMes(p, S.mes) && d.L[p.id] && Number(d.L[p.id].meta) > 0)
     .map((p) => ({ p, l: d.L[p.id] })).sort((a, b) => a.p.nome.localeCompare(b.p.nome));
 }
+// Mensagem de WhatsApp: negrito (*texto*), itálico (_texto_), emojis e barrinha de progresso
+function zapFalta(o) {
+  const pc = pctN(o.v, o.meta) || 0; const cheios = Math.max(0, Math.min(10, Math.floor(pc / 10)));
+  const barra = '🟩'.repeat(cheios) + '⬜'.repeat(10 - cheios);
+  const status = o.batida
+    ? `✅ *Meta batida!* Você já passou *${brl(-o.falta)}* da meta. 🏆`
+    : pc >= 90 ? `🔥 *Falta só ${brl(o.falta)} para bater a meta!*` : `🎯 *Falta ${brl(o.falta)} para bater a meta.*`;
+  return [
+    `Olá, *${o.nome}*! 👋`,
+    '',
+    `📊 *Seus números de ${mesLabel(S.mes)}*`,
+    o.ate ? `_Vendas até ${o.ate}_` : '',
+    '',
+    `🎯 Meta do mês: *${brl(o.meta)}*`,
+    `💰 Vendido até agora: *${brl(o.v)}*`,
+    `📈 ${barra} *${Math.round(pc)}%*`,
+    '',
+    status,
+    '',
+    o.quando ? `⏰ ${o.quando.trim()}` : '',
+    `💪 _${o.frase}_`,
+    '',
+    '━━━━━━━━━━━━━━━',
+    '🌱 *Rede do Campo - Trato Bom*',
+  ].filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n').replace(/\n{3,}/g, '\n\n');
+}
 function textoFalta(x, d, i) {
   const { p, l } = x; const meta = Number(l.meta), v = Number(l.vendido) || 0, falta = Math.round((meta - v) * 100) / 100, batida = falta <= 0;
   const imp = d.IMP[p.unidade] || Object.values(d.IMP)[0]; const ate = imp && imp.periodo ? imp.periodo.split(' a ')[1] || '' : '';
@@ -401,7 +427,7 @@ function textoFalta(x, d, i) {
   const html = emailHTML({ titulo: batida ? `Meta batida em ${mesLabel(S.mes)}!` : `Falta pouco para a sua meta`, saudacao: `Olá, ${p.nome.split(' ')[0]}!`, intro: `Seus números de ${mesLabel(S.mes)}${ate ? ` (vendas até ${ate})` : ''}:`,
     linhas: [['Meta do mês', brl(meta)], ['Vendido até agora', brl(v), '#0E6B34']], barra: pctN(v, meta),
     destaque: { ok: batida, texto: batida ? `Meta batida! Você já passou ${brl(-falta)} da meta.` : `Falta para bater a meta: ${brl(falta)}` }, paragrafos: quando ? [quando.trim()] : [], frase });
-  return { html, to: p.email, su: batida ? `Meta batida em ${mesLabel(S.mes)}! · Rede do Campo` : `Faltam ${brl(falta)} para a sua meta de ${mesLabel(S.mes)}`, body: `${corpo}\n\nRede do Campo - Trato Bom`, whats: `${corpo}\n\nRede do Campo - Trato Bom` };
+  return { html, to: p.email, su: batida ? `Meta batida em ${mesLabel(S.mes)}! · Rede do Campo` : `Faltam ${brl(falta)} para a sua meta de ${mesLabel(S.mes)}`, body: `${corpo}\n\nRede do Campo - Trato Bom`, whats: zapFalta({ nome: p.nome.split(' ')[0], meta, v, falta, batida, ate, quando, frase }) };
 }
 
 async function vFechamento() {
