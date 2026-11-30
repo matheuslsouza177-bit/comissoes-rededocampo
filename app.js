@@ -320,6 +320,38 @@ function emailFinanceiro(d, lista) {
     body: `Olá${fin.length === 1 ? ', ' + fin[0].nome.split(' ')[0] : ''}!\n\nO fechamento de comissões de ${mesLabel(S.mes)} está liberado.\n\n${blocos.join('\n\n')}\n\nTOTAL A PAGAR: ${brl(total)}\nPrazo de pagamento: ${dataBR(prazo)}\n\nNo sistema você vê o relatório completo, imprime ou salva em PDF e marca cada pagamento como pago: ${SITE()}#/pagar${assinatura()}` };
 }
 
+/* "Quanto falta para a meta": mensagem para cada vendedor com meta, com frase motivacional (varia por pessoa) */
+const FRASES_FALTA = [
+  'Cada cliente bem atendido hoje é um passo a mais. Você consegue!',
+  'Último dia é dia de virada: foco, sorriso no rosto e bora fechar!',
+  'A meta está ao seu alcance. Um atendimento de cada vez.',
+  'Quem planta com dedicação colhe resultado. Bora pra cima!',
+  'Você já fez muito este mês. Falta pouco para coroar o esforço!',
+  'Hoje é dia de mostrar do que você é capaz. Contamos com você!',
+  'Persistência encurta qualquer distância até a meta. Força!',
+  'Cada oportunidade conta. Aproveite cada cliente que entrar hoje!',
+];
+const FRASES_BATIDA = [
+  'Meta batida é resultado de trabalho bem feito. Parabéns!',
+  'Você mostrou que dá! Agora é aproveitar e ir além.',
+  'Que mês! Obrigado pela dedicação, você faz a diferença no time.',
+  'Bater a meta é ótimo. Superar é melhor ainda. Bora!',
+];
+const celZap = (p) => { const c = String(p.celular || '').replace(/\D/g, ''); return c.length === 10 || c.length === 11 ? c : ''; };
+function listaFalta(d) {
+  return d.pessoas.filter((p) => comissionado(p) && ativoNoMes(p, S.mes) && d.L[p.id] && Number(d.L[p.id].meta) > 0)
+    .map((p) => ({ p, l: d.L[p.id] })).sort((a, b) => a.p.nome.localeCompare(b.p.nome));
+}
+function textoFalta(x, d, i) {
+  const { p, l } = x; const meta = Number(l.meta), v = Number(l.vendido) || 0, falta = Math.round((meta - v) * 100) / 100, batida = falta <= 0;
+  const imp = d.IMP[p.unidade] || Object.values(d.IMP)[0]; const ate = imp && imp.periodo ? imp.periodo.split(' a ')[1] || '' : '';
+  const hoje = hojeISO(); const dias = hoje.slice(0, 7) === S.mes.slice(0, 7) ? Math.round((Date.parse(fimMes(S.mes)) - Date.parse(hoje)) / 86400000) : null;
+  const quando = dias === 0 ? 'Hoje é o último dia do mês. ' : dias === 1 ? 'Amanhã é o último dia do mês. ' : dias > 1 ? `Faltam ${dias} dias para o fim do mês. ` : '';
+  const frase = (batida ? FRASES_BATIDA : FRASES_FALTA)[i % (batida ? FRASES_BATIDA : FRASES_FALTA).length];
+  const corpo = `Olá, ${p.nome.split(' ')[0]}!\n\nSeus números de ${mesLabel(S.mes)}${ate ? ` (vendas até ${ate})` : ''}:\n\nMeta do mês: ${brl(meta)}\nVendido até agora: ${brl(v)} (${Math.round(pctN(v, meta))}% da meta)\n${batida ? `Meta batida! Você já passou ${brl(-falta)} da meta.` : `Falta para bater a meta: ${brl(falta)}`}\n\n${quando}${frase}`;
+  return { to: p.email, su: batida ? `Meta batida em ${mesLabel(S.mes)}! · Rede do Campo` : `Faltam ${brl(falta)} para a sua meta de ${mesLabel(S.mes)}`, body: `${corpo}\n\nRede do Campo - Trato Bom`, whats: `${corpo}\n\nRede do Campo - Trato Bom` };
+}
+
 async function vFechamento() {
   const d = await carregarMes(S.mes); const alt = await D.alteracoes().catch(() => []);
   const T = d.tot(d.vend); const G = d.geral.reduce((a, g) => a + Number(g.valor), 0);
@@ -341,22 +373,31 @@ ${!fechado && falta.length ? `<div class="aviso laranja" style="margin:0">${ic('
 <div style="border-top:1px solid var(--linha);padding-top:10px"><small style="color:var(--suave);font-weight:700">TOTAL A PAGAR</small><div style="font-family:'Barlow Condensed';font-size:32px;font-weight:700;color:var(--g700)">${brl(T.com + G)}</div></div></div></div>
 ${S.unidades.map((u) => tabelaUnidade(u, d.porUnid[u.id], d)).join('')}
 ${tabelaGeral(d.geral)}
-${(() => { const lista = destinatariosComissao(d); if (!lista.length) return '';
-  return `<div class="card nao-print" style="margin-bottom:16px"><div class="pad" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center"><div style="flex:1 1 280px"><h2 style="font-size:23px">Enviar por e-mail</h2><small style="color:var(--suave)">Cada botão abre o Gmail com o e-mail já escrito. Você confere e clica em Enviar.${fechado ? '' : ' <b style="color:var(--alerta-fg)">O mês ainda está aberto: o e-mail avisa que os valores podem mudar.</b>'}</small></div>
-<div class="acoes"><button class="btn sec" id="em-todos">${ic('user', 18)} Enviar para todos · <span id="em-cont">1 de ${lista.length}</span></button><button class="btn sec" id="em-fin">${ic('coin', 18)} Enviar ao financeiro</button></div></div>
-${lista.map((x, i) => `<div class="lin"><div class="t"><b>${esc(x.p.nome)}</b><small>${x.l ? 'vendas ' + (x.l.comissao != null ? brl(x.l.comissao) : '—') : ''}${x.l && x.g ? ' · ' : ''}${x.g ? 'comissão geral ' + brl(x.g.valor) : ''}</small></div><span class="chip ok" data-em-ok="${i}" style="display:none">${ic('check', 12)} aberto</span><button class="btn sec" data-em="${i}" style="min-height:38px" aria-label="Abrir e-mail para ${esc(x.p.nome)}">${ic('edit', 16)} E-mail</button></div>`).join('')}</div>`; })()}
+${(() => { const falta = S._emTipo === 'falta'; const lista = falta ? listaFalta(d) : destinatariosComissao(d); const semCel = falta ? lista.filter((x) => !celZap(x.p)).length : 0;
+  return `<div class="card nao-print" style="margin-bottom:16px"><div class="pad" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center"><div style="flex:1 1 280px"><h2 style="font-size:23px">Enviar mensagens</h2>
+<div class="abas" role="tablist" style="margin:8px 0"><button role="tab" data-emt="fecha" class="${falta ? '' : 'on'}">Fechamento da comissão</button><button role="tab" data-emt="falta" class="${falta ? 'on' : ''}">Quanto falta para a meta</button></div>
+<small style="color:var(--suave)">${falta ? 'Para cada vendedor com meta: quanto já vendeu (último relatório importado), quanto falta e uma frase motivacional. Clique em <b>Copiar</b> e cole no WhatsApp da pessoa (ou use o e-mail). A mensagem é montada na hora, com os números da última importação.' : 'Cada botão abre o Gmail com o e-mail já escrito. Você confere e clica em Enviar.' + (fechado ? '' : ' <b style="color:var(--alerta-fg)">O mês ainda está aberto: o e-mail avisa que os valores podem mudar.</b>')}</small></div>
+<div class="acoes"><button class="btn sec" id="em-todos">${ic('user', 18)} Enviar para todos · <span id="em-cont">${lista.length ? '1 de ' + lista.length : 'ninguém'}</span></button>${falta ? '' : `<button class="btn sec" id="em-fin">${ic('coin', 18)} Enviar ao financeiro</button>`}</div></div>
+${lista.map((x, i) => `<div class="lin" style="flex-wrap:wrap"><div class="t"><b>${esc(x.p.nome)}</b><small>${falta ? `meta ${brl(x.l.meta)} · vendido ${brl(x.l.vendido || 0)} · ${Number(x.l.vendido || 0) >= Number(x.l.meta) ? '<b style="color:var(--ok-fg)">meta batida</b>' : 'falta ' + brl(Number(x.l.meta) - Number(x.l.vendido || 0))}` : `${x.l ? 'vendas ' + (x.l.comissao != null ? brl(x.l.comissao) : '—') : ''}${x.l && x.g ? ' · ' : ''}${x.g ? 'comissão geral ' + brl(x.g.valor) : ''}`}</small></div><span class="chip ok" data-em-ok="${i}" style="display:none">${ic('check', 12)} aberto</span><div style="display:flex;gap:8px;flex-wrap:wrap">${falta ? `<button class="btn" data-copia="${i}" style="min-height:38px" aria-label="Copiar a mensagem de ${esc(x.p.nome)}">Copiar</button>` : ''}${falta && celZap(x.p) ? `<button class="btn sec" data-zap="${i}" style="min-height:38px" aria-label="WhatsApp para ${esc(x.p.nome)}">WhatsApp</button>` : ''}<button class="btn sec" data-em="${i}" style="min-height:38px" aria-label="Abrir e-mail para ${esc(x.p.nome)}">${ic('edit', 16)} E-mail</button></div></div>`).join('') || '<div class="vazio">Nenhum vendedor com meta neste mês.</div>'}</div>`; })()}
 <div class="so-print"><p><b>Total a pagar: ${brl(T.com + G)}</b> (vendas ${brl(T.com)} + comissão geral ${brl(G)})</p></div>
 <p style="font-size:13px;color:var(--suave)">* média com menos de 3 meses (vendedor novo).</p>
 ${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin-bottom:6px">Registro de alterações</h2>${alt.map((a) => `<div style="padding:8px 0;border-bottom:1px solid #F0ECE2;font-size:14px"><small style="color:var(--suave)">${new Date(a.em).toLocaleString('pt-BR')}</small><div>${esc(a.descricao)}</div></div>`).join('')}</div>` : ''}`);
   ligaMes();
   document.getElementById('imprimir').onclick = () => window.print();
-  const lista = destinatariosComissao(d); const abertos = new Set();
-  const abre = (i) => { gmail(emailComissao(lista[i], d.m)); abertos.add(i); const ok = $app.querySelector(`[data-em-ok="${i}"]`); if (ok) ok.style.display = '';
+  const modoFalta = S._emTipo === 'falta'; const lista = modoFalta ? listaFalta(d) : destinatariosComissao(d); const abertos = new Set();
+  $app.querySelectorAll('[data-emt]').forEach((b) => (b.onclick = () => { S._emTipo = b.dataset.emt; render(); }));
+  const marca = (i) => { abertos.add(i); const ok = $app.querySelector(`[data-em-ok="${i}"]`); if (ok) ok.style.display = '';
     const prox = lista.findIndex((_, k) => !abertos.has(k)); const c = document.getElementById('em-cont'); if (c) c.textContent = prox < 0 ? 'todos abertos' : `${prox + 1} de ${lista.length}`; };
+  const abre = (i) => { gmail(modoFalta ? textoFalta(lista[i], d, i) : emailComissao(lista[i], d.m)); marca(i); };
   $app.querySelectorAll('[data-em]').forEach((b) => (b.onclick = () => abre(Number(b.dataset.em))));
+  $app.querySelectorAll('[data-zap]').forEach((b) => (b.onclick = () => { const i = Number(b.dataset.zap);
+    window.open(`https://wa.me/55${celZap(lista[i].p)}?text=${encodeURIComponent(textoFalta(lista[i], d, i).whats)}`, '_blank', 'noopener'); marca(i); }));
+  $app.querySelectorAll('[data-copia]').forEach((b) => (b.onclick = async () => { const i = Number(b.dataset.copia); const t = textoFalta(lista[i], d, i).whats;
+    try { await navigator.clipboard.writeText(t); toast(`Mensagem de ${lista[i].p.nome.split(' ')[0]} copiada. Cole no WhatsApp.`); } catch (e) { window.prompt('Copie a mensagem:', t); }
+    marca(i); b.textContent = 'Copiada ✓'; }));
   const et = document.getElementById('em-todos');
   if (et) et.onclick = () => { const prox = lista.findIndex((_, k) => !abertos.has(k));
-    if (prox < 0) { toast('Todos os e-mails já foram abertos.'); return; }
+    if (prox < 0) { toast(lista.length ? 'Todas as mensagens já foram abertas.' : 'Ninguém para enviar.'); return; }
     if (!abertos.size) toast('Abre um e-mail por vez. Envie no Gmail e volte aqui para abrir o próximo.', 5000);
     abre(prox); };
   const ef = document.getElementById('em-fin');
