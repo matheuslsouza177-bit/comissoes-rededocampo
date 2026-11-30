@@ -204,3 +204,22 @@ tfoot td{background:#F3F7EF;font-weight:700;color:var(--g900);border-bottom:0}
 .top5 .pos.p1{background:var(--sol);color:#2B2010}
 .top5 .pos.p2{background:#E3E6E8;color:#2B2620}
 .top5 .pos.p3{background:#EAD2B4;color:#3B2616}
+
+/* ---------- Tabela de comissão ---------- */
+.tc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:16px;align-items:start}
+.tc-card{scroll-margin-top:80px;transition:box-shadow .3s}
+.tc-card.pisca{box-shadow:0 0 0 3px var(--sol)}
+.tc-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--linha)}
+.tc-cab h3{font-size:21px;line-height:1.15}
+.tc-cab small{color:var(--suave);font-size:12px}
+.tc-corpo{padding:10px 18px 14px}
+.fx{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(60px,1fr) 64px;gap:10px;align-items:center;padding:6px 0;font-size:14px;border-bottom:1px dashed #EEE9DD}
+.fx b{text-align:right;color:var(--g700);font-variant-numeric:tabular-nums}
+.fxb{height:8px;background:#ECE8DC;border-radius:999px;overflow:hidden}
+.fxb i{display:block;height:100%;background:var(--g500);border-radius:999px}
+.fx.esp{grid-template-columns:minmax(0,1fr) 64px;color:var(--sol-fg)}
+.tc-al{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--alerta-bg);color:#5A2C00;font-size:13px;line-height:1.5}
+.tc-obs{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--sol-bg);color:#2B2010;font-size:13px;line-height:1.5}
+.fxe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 44px;gap:8px;align-items:end;margin-bottom:8px}
+.fxe label{display:flex;flex-direction:column;gap:2px;font-size:0}
+.fxe.cab{font-size:12px;font-weight:700;color:var(--suave);text-transform:uppercase;letter-spacing:.05em;margin-bottom:0}

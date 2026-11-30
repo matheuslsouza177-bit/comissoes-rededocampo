@@ -92,7 +92,7 @@ function param(n) { const m = location.hash.match(new RegExp('[?&]' + n + '=([^&
 /* ---------------- estrutura ---------------- */
 function menu() {
   const me = S.me; const it = [];
-  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['avisos', 'bell', 'Avisos', 'Avisos'], ['vendas', 'trend', 'Vendas (Órix)', 'Vendas'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas']);
+  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['avisos', 'bell', 'Avisos', 'Avisos'], ['vendas', 'trend', 'Vendas (Órix)', 'Vendas'], ['tabela', 'coin', 'Tabela de comissão', 'Tabela'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas']);
   else if (me.is_financeiro) it.push(['pagar', 'coin', 'Comissões a pagar', 'A pagar']);
   if (!me.is_admin && (me.is_vendedor || Number(me.pct_geral) > 0)) it.push(['meu', 'home', 'Meu painel', 'Início']);
   return it;
@@ -443,6 +443,7 @@ async function vFechamento() {
 <p style="margin:0;color:var(--suave);font-size:14px;line-height:1.5">${fechado ? 'Mês fechado e travado. O financeiro já vê o relatório para pagamento. Para corrigir algo, reabra o mês.' : 'Confira os valores. Ao fechar, o mês fica travado e o relatório fica liberado para o financeiro.'}</p>
 ${!fechado && falta.length ? `<div class="aviso laranja" style="margin:0">${ic('info')}<div>Faltam dados de: ${falta.map((p) => esc(p.nome)).join(', ')}</div></div>` : ''}
 <label class="campo">Prazo de pagamento (5º dia útil — ajuste se houver feriado)<input class="inp" type="date" id="prazo" value="${prazo}"></label>
+<label style="display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:12px;background:${d.m.visivel === false ? 'var(--alerta-bg)' : '#F3F7EF'}"><input type="checkbox" class="check" id="visivel" ${d.m.visivel === false ? '' : 'checked'}><span><b>Visível para a equipe</b><br><small style="color:var(--suave)">${d.m.visivel === false ? 'Oculto: só você vê os números deste mês. Ligue quando estiver conferido.' : 'Vendedores, financeiro e comissão geral veem os números deste mês.'}</small></span></label>
 <div class="acoes">${fechado ? `<button class="btn perigo" id="reabrir">${ic('edit', 18)} Reabrir para correção</button><button class="btn sec" id="salvar-prazo">Salvar prazo</button>` : `<button class="btn" id="fechar">${ic('lock', 18)} Fechar e liberar ao financeiro</button>`}</div></div>
 <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:22px">Total do mês</h2>
 <div><small style="color:var(--suave);font-weight:700">VENDIDO</small><div style="font-size:22px;font-weight:700;color:var(--g700)">${brl(T.vend)} ${chipPct(pctN(T.vend, T.meta))}</div></div>
@@ -496,6 +497,10 @@ ${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin
     if (!confirm(`Enviar agora o relatório para ${e.fin.map((p) => p.nome).join(', ')}?`)) return;
     const r = await enviarDireto(e.fin.map((p) => ({ para: p.email, assunto: e.su, texto: e.body, html: e.html, tipo: 'financeiro' })));
     if (r && r.enviados) toast('Relatório enviado ao financeiro.', 4000); else if (confirm('Não deu para enviar direto. Abrir no Gmail?')) gmail(e); };
+  const vis = document.getElementById('visivel');
+  if (vis) vis.onchange = async () => { const v = vis.checked;
+    if (!confirm(v ? `Liberar ${mesLabel(S.mes)} para a equipe ver?` : `Ocultar ${mesLabel(S.mes)} da equipe? Só você vai ver os números.`)) { vis.checked = !v; return; }
+    try { await q(sb.from('meses').upsert({ mes: S.mes, visivel: v }, { onConflict: 'mes' })); toast(v ? 'Mês liberado para a equipe.' : 'Mês oculto da equipe.'); render(); } catch (e) { erro(e); vis.checked = !v; } };
   const salvaMes = async (status) => q(sb.from('meses').upsert({ mes: S.mes, status, prazo: document.getElementById('prazo').value || null }, { onConflict: 'mes' }));
   const f = document.getElementById('fechar');
   if (f) f.onclick = async () => {
@@ -561,19 +566,22 @@ async function vVer() {
 }
 async function vMeu(alvo) {
   const me = alvo || S.me; const vendo = !!alvo; await D.unidades();
-  const [hist, m, geral, fa] = await Promise.all([me.is_vendedor ? D.meus(me.id) : [], D.mes(S.mes), Number(me.pct_geral) > 0 ? D.geral(S.mes) : [], faixaAvisos(me, vendo)]);
+  let [hist, m, geral, fa, ocultos] = await Promise.all([me.is_vendedor ? D.meus(me.id) : [], D.mes(S.mes), Number(me.pct_geral) > 0 ? D.geral(S.mes) : [], faixaAvisos(me, vendo), q(sb.from('meses').select('mes').eq('visivel', false)).catch(() => [])]);
+  // meses ocultos pelo admin não aparecem para a equipe (o banco já bloqueia; aqui vale também para o "ver como")
+  const OC = new Set(ocultos.map((x) => x.mes)); const mesOculto = OC.has(S.mes);
+  hist = hist.filter((x) => !OC.has(x.mes)); if (mesOculto) geral = [];
   const l = hist.find((x) => x.mes === S.mes); const fechado = m.status === 'fechado';
   const med = medias(hist, S.mes)[me.id];
   let html = (vendo ? `<div class="aviso amarelo nao-print">${ic('eye')}<div style="flex:1"><b>Você está vendo o painel de ${esc(me.nome)}</b>, exatamente como ${esc(me.nome.split(' ')[0])} vê. Somente leitura.</div><a class="btn sec" href="#/ver" style="min-height:38px">${ic('back', 16)} Outra pessoa</a></div>` : '')
     + topo('Olá, ' + esc(me.nome), 'Seus números de ' + mesLabel(S.mes)) + fa.html;
   if (me.is_vendedor && me.sem_comissao) {
     html += l && l.vendido != null ? `<div class="hero"><small>Vendido no mês</small><div class="big">${brl(l.vendido)}</div><div style="color:#CFE3CF;font-size:14px;margin-top:6px">Suas vendas entram no total da loja ${curtoUnid(me.unidade)}.</div></div>`
-      : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ainda não foram lançados.</div>`;
+      : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ${mesOculto ? 'ainda estão em conferência e serão liberados em breve' : 'ainda não foram lançados'}.</div>`;
   } else if (me.is_vendedor) {
     const p = l ? pctN(l.vendido, l.meta) : null;
     html += l && l.vendido != null ? `<div class="hero"><small>Vendido no mês</small><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px"><span class="big">${brl(l.vendido)}</span><span style="color:#CFE3CF">de ${l.meta != null ? brl(l.meta) : '—'}</span></div><div class="barra"><i style="width:${Math.min(100, p || 0)}%"></i></div>
 <div style="display:flex;justify-content:space-between;margin-top:8px;color:#CFE3CF;font-size:14px"><span>${p != null && p >= 100 ? 'Meta batida!' : p != null ? 'Faltam ' + brl(Math.max(0, l.meta - l.vendido)) : ''}</span><b style="color:var(--sol)">${p != null ? Math.round(p) + '%' : ''}</b></div></div>`
-      : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ainda não foram lançados.</div>`;
+      : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ${mesOculto ? 'ainda estão em conferência e serão liberados em breve' : 'ainda não foram lançados'}.</div>`;
     html += `<div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Minha comissão</div><div class="val" style="color:var(--g700)">${l && l.comissao != null ? brl(l.comissao) : '—'}</div><small>${fechado ? 'Mês fechado · pagamento até ' + dataBR(m.prazo || quintoDiaUtil(S.mes)) : 'Em conferência: pode mudar até o fechamento'}</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Média dos últimos meses</div><div class="val">${med ? brl(med.media) : '—'}</div><small>${med ? (med.meses < 3 ? (med.meses === 1 ? 'com 1 mês de histórico' : 'com ' + med.meses + ' meses de histórico') : 'últimos 3 meses') : 'ainda sem histórico'}</small></div></div>`;
     const rows = hist.map((x) => `<tr><td><b>${mesCurto(x.mes)}</b></td><td class="r">${x.meta != null ? brl(x.meta) : '—'}</td><td class="r">${x.vendido != null ? brl(x.vendido) : '—'}</td><td class="c">${chipPct(pctN(x.vendido, x.meta))}</td><td class="r verde">${x.comissao != null ? brl(x.comissao) : '—'}</td></tr>`).join('');
@@ -843,6 +851,114 @@ ${fc ? `<div class="card"><div class="pad"><h2 style="font-size:23px">Notas · $
   $app.querySelectorAll('[data-vc]').forEach((el) => (el.onclick = (e) => { e.preventDefault(); S._vc = el.dataset.vc; render(); }));
 }
 
+/* ---------------- Tabela de comissão (só admin): revisar e planejar as faixas do Órix ---------------- */
+const nfx = (v) => Number(v) || 0;
+const fxRot = (f) => (nfx(f.desconto_de) === 0 && nfx(f.desconto_ate) === 0 ? 'sem desconto' : nfx(f.desconto_de) === 0 ? `desconto até ${pctTxt(nfx(f.desconto_ate))}%` : `desconto de ${pctTxt(nfx(f.desconto_de))} a ${pctTxt(nfx(f.desconto_ate))}%`) + (f.tipo === 'M' ? ' (por margem)' : '');
+function alertasFaixas(fx) { // só as faixas gerais do grupo (sem produto/subgrupo específico)
+  const a = []; const L = fx.slice().sort((x, y) => nfx(x.desconto_de) - nfx(y.desconto_de) || nfx(x.desconto_ate) - nfx(y.desconto_ate));
+  L.forEach((f) => { if (nfx(f.desconto_de) > nfx(f.desconto_ate)) a.push(`faixa invertida: de ${pctTxt(nfx(f.desconto_de))}% a ${pctTxt(nfx(f.desconto_ate))}%`); });
+  const iguais = {}; L.forEach((f) => { const k = [nfx(f.desconto_de), nfx(f.desconto_ate), f.tipo].join('|'); (iguais[k] = iguais[k] || []).push(nfx(f.pct)); });
+  Object.entries(iguais).forEach(([k, v]) => { if (new Set(v).size > 1) { const [d, t, tp] = k.split('|'); a.push(`a faixa "${fxRot({ desconto_de: d, desconto_ate: t, tipo: tp })}" aparece com percentuais diferentes (${v.map(pctTxt).join('%, ')}%)`); } });
+  let fim = 0;
+  for (const f of L.filter((f) => nfx(f.desconto_de) <= nfx(f.desconto_ate) && f.tipo !== 'M')) {
+    const d = nfx(f.desconto_de), t = nfx(f.desconto_ate);
+    if (d > fim + 0.0001) a.push(`buraco: desconto entre ${pctTxt(fim)}% e ${pctTxt(d)}% não tem regra`);
+    else if (d < fim - 0.0001 && t > d) a.push(`faixas se sobrepõem: "${fxRot(f)}" cruza com a anterior`);
+    fim = Math.max(fim, t);
+  }
+  return a;
+}
+async function vTabela() {
+  await D.unidades();
+  const [grupos, faixas] = await Promise.all([q(sb.from('comissao_grupos').select('*').order('nome')), q(sb.from('comissao_faixas').select('*').order('desconto_de').order('desconto_ate'))]);
+  const porG = {}; faixas.forEach((f) => (porG[f.grupo] = porG[f.grupo] || []).push(f));
+  const geral = (g) => (porG[g] || []).filter((f) => !f.produto && !f.subgrupo);
+  const espec = (g) => (porG[g] || []).filter((f) => f.produto || f.subgrupo);
+  const maxG = (g) => Math.max(0, ...geral(g).filter((f) => f.tipo !== 'M').map((f) => nfx(f.pct)));
+  const comRegra = grupos.filter((g) => g.codigo !== '00000' && geral(g.codigo).length);
+  const semRegra = grupos.filter((g) => g.codigo !== '00000' && !geral(g.codigo).length);
+  const AL = []; grupos.forEach((g) => { alertasFaixas(geral(g.codigo)).forEach((t) => AL.push([g, t])); espec(g.codigo).forEach((f) => AL.push([g, `regra especial ${f.produto ? 'do produto ' + f.produto : 'do subgrupo ' + f.subgrupo}: ${fxRot(f)} → ${pctTxt(nfx(f.pct))}%`, 'info'])); });
+  semRegra.forEach((g) => AL.push([g, 'sem regra própria: usa a regra geral']));
+  const maxTot = Math.max(1, ...comRegra.map((g) => maxG(g.codigo)));
+  // resumo: comissão máxima por grupo
+  const niveis = {}; comRegra.forEach((g) => { const m = maxG(g.codigo); (niveis[m] = niveis[m] || []).push(g); });
+  const resumo = Object.keys(niveis).map(Number).sort((a, b) => b - a).map((m) => `<tr><td class="r" style="width:110px"><span class="chip ${m >= 1 ? 'ok' : m >= 0.4 ? 'sol' : 'cinza'}" style="font-size:15px">${pctTxt(m)}%</span></td><td style="white-space:normal">${niveis[m].map((g) => `<a href="#tc-${g.codigo}" data-ir="${g.codigo}" style="color:var(--madeira);text-decoration:none;font-weight:600">${esc(g.nome)}</a>`).join(', ')}</td></tr>`).join('');
+  const card = (g) => { const fx = geral(g.codigo), ex = espec(g.codigo); const m = maxG(g.codigo); const al = AL.filter((x) => x[0].codigo === g.codigo && x[2] !== 'info');
+    return `<div class="card tc-card" id="tc-${g.codigo}" data-g="${g.codigo}"><div class="tc-cab"><div><h3>${esc(g.nome)}</h3><small>código ${esc(g.codigo)}${al.length ? ` · <b style="color:var(--alerta-fg)">${al.length} alerta(s)</b>` : ''}</small></div>${fx.length ? `<span class="chip ${m >= 1 ? 'ok' : m >= 0.4 ? 'sol' : 'cinza'}">máx. ${pctTxt(m)}%</span>` : '<span class="chip al">sem regra</span>'}</div>
+<div class="tc-corpo">${fx.map((f) => `<div class="fx"><span>${fxRot(f)}</span><span class="fxb"><i style="width:${Math.max(3, (nfx(f.pct) / maxTot) * 100)}%"></i></span><b>${pctTxt(nfx(f.pct))}%</b></div>`).join('') || '<p style="margin:6px 0;color:var(--suave);font-size:14px">Sem faixas próprias: usa a regra geral.</p>'}
+${ex.map((f) => `<div class="fx esp"><span>${f.produto ? 'só ' + esc(f.produto) : 'só subgrupo ' + esc(f.subgrupo)} · ${fxRot(f)}</span><b>${pctTxt(nfx(f.pct))}%</b></div>`).join('')}
+${al.length ? `<div class="tc-al">${al.map((x) => `<div>⚠ ${esc(x[1])}</div>`).join('')}</div>` : ''}
+${g.obs ? `<div class="tc-obs">📝 ${esc(g.obs)}</div>` : ''}
+<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn sec" data-ed-g="${g.codigo}" style="min-height:38px">${ic('edit', 16)} Editar</button></div></div></div>`; };
+  const ordem = grupos.slice().sort((a, b) => (a.codigo === '00000') - (b.codigo === '00000') || maxG(b.codigo) - maxG(a.codigo) || a.nome.localeCompare(b.nome));
+  shell('tabela', `${topo('Tabela de comissão', 'Percentual do vendedor por grupo de produto, conforme o desconto dado. Para revisar e planejar: mudar aqui não muda o Órix.', `<label class="btn sec" style="cursor:pointer">${ic('plus', 18)} Importar tabela do Órix<input type="file" id="tc-arq" accept=".xlsx" hidden></label>`, false)}
+${!faixas.length ? `<div class="card vazio">A tabela ainda está vazia. Clique em <b>Importar tabela do Órix</b> e escolha a planilha da tabela de comissão.</div>` : `
+<div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>Grupos com regra</div><div class="val">${comRegra.length}</div><small>${semRegra.length} sem regra própria</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('chart')}</span>Faixas</div><div class="val">${faixas.length}</div><small>regras de desconto cadastradas</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('info')}</span>Pontos para revisar</div><div class="val" style="color:${AL.filter((x) => x[2] !== 'info').length ? 'var(--alerta-fg)' : 'var(--g700)'}">${AL.filter((x) => x[2] !== 'info').length}</div><small>buracos, conflitos e grupos sem regra</small></div></div>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));align-items:start">
+<div class="card"><div class="pad"><h2 style="font-size:23px">Comissão máxima por grupo</h2><small style="color:var(--suave)">Vendendo sem desconto. Clique no grupo para ver as faixas.</small></div><div class="tab-wrap"><table><tbody>${resumo}</tbody></table></div></div>
+<div class="card"><div class="pad"><h2 style="font-size:23px">Pontos para revisar</h2><small style="color:var(--suave)">O sistema confere sozinho a cada mudança.</small></div>${AL.map(([g, t, tipo]) => `<div class="lin" style="align-items:flex-start"><span class="chip ${tipo === 'info' ? 'sol' : 'al'}">${tipo === 'info' ? 'atenção' : 'revisar'}</span><div class="t"><a href="#tc-${g.codigo}" data-ir="${g.codigo}" style="color:var(--madeira);font-weight:700;text-decoration:none">${esc(g.nome)}</a><small style="display:block;white-space:normal">${esc(t)}</small></div></div>`).join('') || '<div class="vazio">Nada para revisar. 👍</div>'}</div></div>
+<div class="tc-grid">${ordem.map(card).join('')}</div>`}`);
+  $app.querySelectorAll('[data-ir]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); const el = document.getElementById('tc-' + a.dataset.ir); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('pisca'); setTimeout(() => el.classList.remove('pisca'), 1600); } }));
+  $app.querySelectorAll('[data-ed-g]').forEach((b) => (b.onclick = () => editarGrupoTabela(grupos.find((g) => g.codigo === b.dataset.edG), porG[b.dataset.edG] || [])));
+  const arq = document.getElementById('tc-arq');
+  if (arq) arq.onchange = async () => { const file = arq.files[0]; if (!file) return;
+    try { const L = await lerXlsx(file); const iH = L.findIndex((l) => Object.values(l).includes('Inicio da Faixa') && Object.values(l).includes('% Vendedor RTV'));
+      if (iH < 0) throw new Error('Não reconheci a tabela de comissão do Órix (precisa das colunas "Inicio da Faixa" e "% Vendedor RTV").');
+      const H = {}; for (const [c, n] of Object.entries(L[iH])) if (!(n in H)) H[n] = c;
+      const sp = (v) => { v = String(v || '').trim(); return /^\d{5}/.test(v) ? [v.slice(0, 5), v.slice(8).trim()] : ['', '']; };
+      const gs = { '00000': 'REGRA GERAL (grupos sem regra própria)' }, fs = [];
+      L.slice(iH + 1).forEach((l) => { if (l[H['% Vendedor RTV']] == null) return; const [c, n] = sp(l[H['Grupo Produto']]); if (c && c !== '00000') gs[c] = n;
+        const sub = String(l[H['Sub-Grupos de Produtos']] || ''), prod = String(l[H['Produto']] || '');
+        fs.push({ grupo: c || '00000', subgrupo: sub.startsWith('00000') ? '' : sub, produto: prod.startsWith('00000') ? '' : prod, tipo: l[H['Margem /Desconto']] === 'M' ? 'M' : 'D', de: parseFloat(l[H['Inicio da Faixa']]) || 0, ate: parseFloat(l[H['Final da Faixa']]) || 0, pct: parseFloat(l[H['% Vendedor RTV']]) || 0 }); });
+      if (!confirm(`Importar ${fs.length} faixas de ${Object.keys(gs).length} grupos?\n\nIsso SUBSTITUI todas as faixas da tabela atual (as anotações dos grupos ficam).`)) return;
+      const n = await q(sb.rpc('importar_tabela_comissao', { p_grupos: Object.entries(gs).map(([codigo, nome]) => ({ codigo, nome })), p_faixas: fs }));
+      toast(`${n} faixas importadas.`); render();
+    } catch (e) { toast(e.message || String(e), 6000); } };
+}
+function editarGrupoTabela(g, fxs) {
+  const w = document.createElement('div'); w.className = 'modal-fundo';
+  const linha = (f) => `<div class="fxe" data-id="${f.id || ''}" data-prod="${esc(f.produto || '')}" data-sub="${esc(f.subgrupo || '')}" data-tipo="${f.tipo || 'D'}">
+<label>De<input class="inp num" inputmode="decimal" data-k="de" value="${f.id ? pctTxt(nfx(f.desconto_de)) : ''}" aria-label="Desconto de (%)"></label><label>Até<input class="inp num" inputmode="decimal" data-k="ate" value="${f.id ? pctTxt(nfx(f.desconto_ate)) : ''}" aria-label="Desconto até (%)"></label><label>Comissão<input class="inp num" inputmode="decimal" data-k="pct" value="${f.id ? pctTxt(nfx(f.pct)) : ''}" aria-label="Comissão (%)"></label>
+<button type="button" class="icon-btn" data-rm aria-label="Remover faixa" title="Remover faixa">✕</button>${f.produto || f.subgrupo ? `<small style="grid-column:1/-1;color:var(--sol-fg)">só ${esc(f.produto || 'subgrupo ' + f.subgrupo)}</small>` : ''}</div>`;
+  w.innerHTML = `<form class="modal" style="display:flex;flex-direction:column;gap:12px"><h2 style="font-size:24px">${esc(g.nome)}</h2>
+<p style="margin:0;color:var(--suave);font-size:14px">Valores em %. "De 0 até 0" = venda sem desconto. Ex.: de 0 até 3 → 0,75 quer dizer: com desconto de até 3%, a comissão é 0,75%.</p>
+<div class="fxe cab"><span>Desconto de</span><span>até</span><span>Comissão</span><span></span></div><div id="fx-lista">${fxs.slice().sort((a, b) => nfx(a.desconto_de) - nfx(b.desconto_de) || nfx(a.desconto_ate) - nfx(b.desconto_ate)).map(linha).join('')}</div>
+<button type="button" class="btn sec" id="fx-add">${ic('plus', 16)} Adicionar faixa</button>
+<div id="fx-al" style="font-size:13px;color:var(--alerta-fg)"></div>
+<label class="campo">Anotações da revisão<textarea class="inp" name="obs" rows="2" placeholder="ex.: rever em janeiro; campanha até 31/12">${esc(g.obs || '')}</textarea></label>
+<div class="acoes" style="justify-content:flex-end"><button type="button" class="btn sec" data-x>Cancelar</button><button class="btn" type="submit">${ic('check', 18)} Salvar</button></div></form>`;
+  document.body.appendChild(w);
+  const lista = w.querySelector('#fx-lista');
+  const ler = () => Array.from(lista.querySelectorAll('.fxe')).map((r) => { const v = (k) => parseNum(r.querySelector(`[data-k="${k}"]`).value); return { el: r, id: r.dataset.id ? Number(r.dataset.id) : null, produto: r.dataset.prod || null, subgrupo: r.dataset.sub || null, tipo: r.dataset.tipo || 'D', desconto_de: v('de'), desconto_ate: v('ate'), pct: v('pct') }; });
+  const confere = () => { const fx = ler().filter((f) => !f.produto && !f.subgrupo && f.desconto_de != null && f.desconto_ate != null && !isNaN(f.desconto_de) && !isNaN(f.desconto_ate));
+    const al = alertasFaixas(fx); w.querySelector('#fx-al').innerHTML = al.map((t) => '⚠ ' + esc(t)).join('<br>'); };
+  const liga = () => { lista.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { b.closest('.fxe').remove(); confere(); })); lista.querySelectorAll('input').forEach((i) => (i.oninput = confere)); };
+  liga(); confere();
+  w.querySelector('#fx-add').onclick = () => { lista.insertAdjacentHTML('beforeend', linha({})); liga(); lista.lastElementChild.querySelector('input').focus(); };
+  w.querySelector('[data-x]').onclick = () => w.remove();
+  w.onclick = (e) => { if (e.target === w) w.remove(); };
+  w.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault(); const novas = ler(); let ruim = false;
+    novas.forEach((f) => { ['de', 'ate', 'pct'].forEach((k) => { const i = f.el.querySelector(`[data-k="${k}"]`); const v = parseNum(i.value); const bad = v == null || isNaN(v) || (k === 'pct' && v > 100); i.style.borderColor = bad ? '#C0392B' : ''; if (bad) ruim = true; }); });
+    if (ruim) { toast('Preencha todos os campos (marcados em vermelho).'); return; }
+    const orig = {}; fxs.forEach((f) => (orig[f.id] = f));
+    const del = fxs.filter((f) => !novas.some((n) => n.id === f.id)).map((f) => f.id);
+    const ins = novas.filter((n) => !n.id).map((n) => ({ grupo: g.codigo, produto: n.produto, subgrupo: n.subgrupo, tipo: n.tipo, desconto_de: n.desconto_de, desconto_ate: n.desconto_ate, pct: n.pct }));
+    const upd = novas.filter((n) => n.id && orig[n.id] && (nfx(orig[n.id].desconto_de) !== n.desconto_de || nfx(orig[n.id].desconto_ate) !== n.desconto_ate || nfx(orig[n.id].pct) !== n.pct));
+    const obs = String(new FormData(e.target).get('obs') || '').trim() || null;
+    const bt = e.target.querySelector('[type=submit]'); bt.disabled = true;
+    try {
+      if (del.length) await q(sb.from('comissao_faixas').delete().in('id', del));
+      for (const n of upd) await q(sb.from('comissao_faixas').update({ desconto_de: n.desconto_de, desconto_ate: n.desconto_ate, pct: n.pct }).eq('id', n.id));
+      if (ins.length) await q(sb.from('comissao_faixas').insert(ins));
+      if ((g.obs || null) !== obs) await q(sb.from('comissao_grupos').update({ obs }).eq('codigo', g.codigo));
+      w.remove(); toast(del.length + upd.length + ins.length || obs !== (g.obs || null) ? 'Tabela atualizada.' : 'Nada mudou.'); render();
+    } catch (err) { erro(err); bt.disabled = false; }
+  };
+}
+
 /* ---------------- Metas do ano ----------------
    O admin planeja a meta da loja (por unidade) e a meta de cada vendedor comissionado nos 12 meses.
    Grava em metas_loja.valor e lancamentos.meta. Meses fechados ficam travados.
@@ -1083,7 +1199,7 @@ function vCompletar() {
 }
 
 /* ---------------- roteador ---------------- */
-const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, vendas: vVendas, importar: vImportar, geral: vGeral, pagar: vPagar, pessoas: vPessoas, meu: () => vMeu(), ver: vVer };
+const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, vendas: vVendas, importar: vImportar, tabela: vTabela, geral: vGeral, pagar: vPagar, pessoas: vPessoas, meu: () => vMeu(), ver: vVer };
 async function render() {
   if (S.recuperando) return vLogin('recuperar');
   if (!S.session) return vLogin();
