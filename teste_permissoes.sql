@@ -10,8 +10,10 @@
 --
 -- O que esperar:
 --   vendedor   → pessoas_visiveis = 1 e todos os "de_outros" = 0,
---                eh_admin = false, eh_financeiro = false
---   financeiro → vê todas as pessoas, lançamentos e pagamentos; eh_admin = false
+--                convites_visiveis = 0, eh_admin = false, eh_financeiro = false
+--                (avisos_visiveis = só os avisos que são para ele)
+--   financeiro → vê todas as pessoas, lançamentos e pagamentos;
+--                convites_visiveis = 0, eh_admin = false
 --   admin      → vê tudo; eh_admin = true
 -- =====================================================================
 select
@@ -24,5 +26,9 @@ select
   (select count(*) from public.comissao_geral(date_trunc('month', now())::date)
      where pessoa is distinct from public.minha_pessoa())                           as comissao_geral_de_outros,
   (select count(*) from public.alteracoes)                                          as alteracoes_visiveis,
+  (select count(*) from public.convites)                                            as convites_visiveis,
+  (select count(*) from public.avisos)                                              as avisos_visiveis,
+  (select count(*) from public.avisos_lidos
+     where pessoa is distinct from public.minha_pessoa())                           as leituras_de_outros,
   public.eh_admin()                                                                 as eh_admin,
   public.eh_financeiro()                                                            as eh_financeiro;

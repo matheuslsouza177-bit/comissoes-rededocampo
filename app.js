@@ -52,6 +52,7 @@ const I = {
   print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4l2-2z"/><path d="M10 20a2 2 0 004 0"/>', pin: '<path d="M9 3h6l-1 6 4 4H6l4-4-1-6z"/><path d="M12 13v8"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', back: '<path d="M15 6l-6 6 6 6"/>',
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
@@ -71,6 +72,8 @@ const D = {
   resumo: (mes) => q(sb.rpc('resumo_unidades', { p_mes: mes })),
   geral: (mes) => q(sb.rpc('comissao_geral', { p_mes: mes })),
   pagamentos: (mes) => q(sb.from('pagamentos').select('*').eq('mes', mes)),
+  avisos: () => q(sb.from('avisos').select('*').order('criado_em', { ascending: false }).limit(60)),
+  lidos: (pid) => q(sb.from('avisos_lidos').select('*').eq('pessoa', pid)),
   alteracoes: () => q(sb.from('alteracoes').select('*').order('em', { ascending: false }).limit(15)),
 };
 // média dos últimos 3 meses fechados/lançados antes de "mes", usando só os meses que existem
@@ -89,7 +92,7 @@ function param(n) { const m = location.hash.match(new RegExp('[?&]' + n + '=([^&
 /* ---------------- estrutura ---------------- */
 function menu() {
   const me = S.me; const it = [];
-  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas']);
+  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['avisos', 'bell', 'Avisos', 'Avisos'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas']);
   else if (me.is_financeiro) it.push(['pagar', 'coin', 'Comissões a pagar', 'A pagar']);
   if (!me.is_admin && (me.is_vendedor || Number(me.pct_geral) > 0)) it.push(['meu', 'home', 'Meu painel', 'Início']);
   return it;
@@ -179,7 +182,7 @@ async function carregarMes(mes, comHist = true) {
 }
 
 async function vPainel() {
-  const d = await carregarMes(S.mes);
+  const [d, fa] = await Promise.all([carregarMes(S.mes), faixaAvisos(S.me)]);
   const T = d.tot(d.vend); const G = d.geral.reduce((a, g) => a + Number(g.valor), 0);
   const lanc = d.vend.filter((p) => comissionado(p) && d.L[p.id] && d.L[p.id].vendido != null); // ranking: só comissionados
   const acima = lanc.filter((p) => Number(d.L[p.id].vendido) >= Number(d.L[p.id].meta || Infinity)).length;
@@ -191,7 +194,7 @@ async function vPainel() {
   const rank = lanc.slice().sort((a, b) => (pctN(d.L[b.id].vendido, d.L[b.id].meta) || 0) - (pctN(d.L[a.id].vendido, d.L[a.id].meta) || 0));
   const rows = rank.map((p, i) => { const l = d.L[p.id]; const pc = pctN(l.vendido, l.meta); return `<tr><td>${i + 1}</td><td><a href="#/ver?p=${p.id}" title="Ver como ${esc(p.nome)} vê" style="color:inherit;text-decoration:none"><b>${esc(p.nome)}</b></a></td><td>${curtoUnid(p.unidade)}</td><td class="r">${brl(l.meta)}</td><td class="r"><b>${brl(l.vendido)}</b></td><td class="c">${chipPct(pc)}</td><td class="r verde">${brl(l.comissao)}</td></tr>`; }).join('');
   const mrows = rank.map((p, i) => { const l = d.L[p.id]; return `<div class="lin"><span class="chip ${i < 3 ? 'sol' : 'cinza'}">${i + 1}</span><div class="t"><b>${esc(p.nome)}</b><small>${curtoUnid(p.unidade)} · vendido ${brl(l.vendido)}</small></div><div class="v"><b>${brl(l.comissao)}</b>${chipPct(pctN(l.vendido, l.meta))}</div></div>`; }).join('');
-  shell('painel', `${topo('Olá, ' + esc(S.me.nome), 'Resumo das vendas e comissões de ' + mesLabel(S.mes))}
+  shell('painel', `${topo('Olá, ' + esc(S.me.nome), 'Resumo das vendas e comissões de ' + mesLabel(S.mes))}${fa.html}
 <div class="grid">
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Vendido no mês</div><div class="val">${brl(T.vend)}</div><small>${T.meta ? Math.round(pctN(T.vend, T.meta) * 10) / 10 + '% da soma das metas' : 'sem metas lançadas'}</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Comissões do mês</div><div class="val">${brl(T.com + G)}</div><small>Vendas ${brl(T.com)} + geral ${brl(G)}</small></div>
@@ -201,7 +204,7 @@ async function vPainel() {
 ${falta.length ? `<div class="aviso laranja">${ic('info')}<div><b>Falta lançar ${falta.length} vendedor(es):</b> ${falta.map((p) => esc(p.nome)).join(', ')}. <a href="#/lancar">Lançar agora</a></div></div>` : ''}
 <div class="card"><div class="pad" style="display:flex;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Ranking do mês</h2><a href="#/fechamento">Relatório completo</a></div>
 ${rank.length ? `<div class="desk tab-wrap"><table><thead><tr><th>#</th><th>Vendedor</th><th>Unidade</th><th class="r">Meta</th><th class="r">Vendido</th><th class="c">%</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div>` : '<div class="vazio">Nenhum lançamento neste mês ainda.</div>'}</div>`);
-  ligaMes();
+  ligaMes(); fa.ligar();
 }
 
 async function vLancar() {
@@ -319,7 +322,7 @@ ${tabelaGeral(geral) || '<div class="card vazio">Nenhum colaborador com comissã
 
 async function vPagar() {
   await D.unidades();
-  const [pessoas, lanc, m, geral, pags] = await Promise.all([D.pessoas(), D.lanc(S.mes), D.mes(S.mes), D.geral(S.mes), D.pagamentos(S.mes)]);
+  const [pessoas, lanc, m, geral, pags, fa] = await Promise.all([D.pessoas(), D.lanc(S.mes), D.mes(S.mes), D.geral(S.mes), D.pagamentos(S.mes), S.me.is_admin ? { html: '', ligar() {} } : faixaAvisos(S.me)]);
   const P = {}; pessoas.forEach((p) => (P[p.id] = p));
   const PG = {}; pags.forEach((x) => (PG[x.pessoa + ':' + x.tipo] = x));
   const itens = [];
@@ -333,14 +336,14 @@ async function vPagar() {
     const linhas = li.map((x) => { const pg = PG[x.pessoa + ':' + x.tipo]; const ok = pg && pg.pago;
       return `<div class="lin"><input type="checkbox" class="check nao-print" data-pg="${x.pessoa}|${x.tipo}" ${ok ? 'checked' : ''} ${fechado ? '' : 'disabled'} aria-label="Marcar ${esc(x.nome)} como pago"><div class="t"><b>${esc(x.nome)}</b><small>${esc(x.desc)}</small></div><div class="v"><b>${brl(x.valor)}</b><span class="chip ${ok ? 'ok' : 'sol'}">${ok ? 'Pago' : 'A pagar'}</span></div></div>`; }).join('');
     return `<div class="card" style="margin-bottom:16px"><div class="cab-unid">${ic('shop')}<h3>${esc(u.nome)}</h3></div>${linhas}<div class="lin" style="background:#F3F7EF;font-weight:700;color:var(--g900)"><div class="t">Total ${curtoUnid(u.id)}</div><div class="v">${brl(st)}</div></div></div>`; }).join('');
-  shell('pagar', `${topo('Comissões a pagar', 'Relatório liberado no fechamento do mês', podeVer ? `<button class="btn sec" id="imprimir">${ic('print', 18)} Imprimir / PDF</button>` : '')}
+  shell('pagar', `${topo('Comissões a pagar', 'Relatório liberado no fechamento do mês', podeVer ? `<button class="btn sec" id="imprimir">${ic('print', 18)} Imprimir / PDF</button>` : '')}${fa.html}
 ${!podeVer ? `<div class="card vazio">${ic('clock', 28)}<p><b>${mesLabel(S.mes)} ainda não foi fechado.</b><br>O relatório aparece aqui assim que o administrador fechar o mês.</p></div>` : `
 ${!fechado ? `<div class="aviso laranja">${ic('info')}<div>Este mês ainda está <b>em aberto</b>: os valores podem mudar até o fechamento.</div></div>` : ''}
 <div class="hero"><div style="display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center"><div><small>Total a pagar · ${mesLabel(S.mes)}${m.versao > 1 ? ' · versão corrigida' : ''}</small><div class="big">${brl(total)}</div><div style="color:#CFE3CF;font-size:14px">${itens.length} pagamentos · ${pagos} marcados como pagos</div></div>
 <div style="background:var(--sol);color:#2B2010;border-radius:14px;padding:12px 16px"><b style="font-size:17px">Pagar até ${dataBR(m.prazo || quintoDiaUtil(S.mes))}</b><div style="font-size:13px">5º dia útil (ajustável no fechamento)</div></div></div></div>
 ${blocos || '<div class="card vazio">Nenhuma comissão neste mês.</div>'}`}`);
   ligaMes();
-  const im = document.getElementById('imprimir'); if (im) im.onclick = () => window.print();
+  const im = document.getElementById('imprimir'); if (im) im.onclick = () => window.print(); fa.ligar();
   $app.querySelectorAll('[data-pg]').forEach((c) => (c.onchange = async () => { const [pessoa, tipo] = c.dataset.pg.split('|');
     try { await q(sb.from('pagamentos').upsert({ pessoa, mes: S.mes, tipo, pago: c.checked, pago_em: c.checked ? new Date().toISOString() : null, pago_por: S.me.id }, { onConflict: 'pessoa,mes,tipo' })); toast(c.checked ? 'Marcado como pago.' : 'Desmarcado.'); render(); } catch (e) { erro(e); c.checked = !c.checked; } }));
 }
@@ -358,11 +361,11 @@ async function vVer() {
 }
 async function vMeu(alvo) {
   const me = alvo || S.me; const vendo = !!alvo; await D.unidades();
-  const [hist, m, geral] = await Promise.all([me.is_vendedor ? D.meus(me.id) : [], D.mes(S.mes), Number(me.pct_geral) > 0 ? D.geral(S.mes) : []]);
+  const [hist, m, geral, fa] = await Promise.all([me.is_vendedor ? D.meus(me.id) : [], D.mes(S.mes), Number(me.pct_geral) > 0 ? D.geral(S.mes) : [], faixaAvisos(me, vendo)]);
   const l = hist.find((x) => x.mes === S.mes); const fechado = m.status === 'fechado';
   const med = medias(hist, S.mes)[me.id];
   let html = (vendo ? `<div class="aviso amarelo nao-print">${ic('eye')}<div style="flex:1"><b>Você está vendo o painel de ${esc(me.nome)}</b>, exatamente como ${esc(me.nome.split(' ')[0])} vê. Somente leitura.</div><a class="btn sec" href="#/ver" style="min-height:38px">${ic('back', 16)} Outra pessoa</a></div>` : '')
-    + topo('Olá, ' + esc(me.nome), 'Seus números de ' + mesLabel(S.mes));
+    + topo('Olá, ' + esc(me.nome), 'Seus números de ' + mesLabel(S.mes)) + fa.html;
   if (me.is_vendedor && me.sem_comissao) {
     html += l && l.vendido != null ? `<div class="hero"><small>Vendido no mês</small><div class="big">${brl(l.vendido)}</div><div style="color:#CFE3CF;font-size:14px;margin-top:6px">Suas vendas entram no total da loja ${curtoUnid(me.unidade)}.</div></div>`
       : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ainda não foram lançados.</div>`;
@@ -382,7 +385,90 @@ async function vMeu(alvo) {
     html += `<div class="card pad" style="margin-top:16px"><h2 style="font-size:23px">Comissão geral · ${curtoUnid(me.base_geral)}</h2>${g ? `<p style="margin:8px 0;color:var(--suave)">Vendido na unidade: <b style="color:var(--madeira)">${brl(g.vendido_base)}</b> de ${g.meta_loja != null ? brl(g.meta_loja) : 'meta não definida'} ${g.meta_loja ? chipPct(pctN(g.vendido_base, g.meta_loja)) : ''}</p>
 <div style="font-family:'Barlow Condensed';font-size:36px;font-weight:700;color:${Number(g.valor) ? 'var(--g700)' : 'var(--alerta-fg)'}">${brl(g.valor)}</div><small style="color:var(--suave)">${g.bateu ? String(g.pct).replace('.', ',') + '% sobre o vendido da unidade' : 'A unidade não bateu a meta da loja neste mês'} · ${fechado ? 'mês fechado' : 'em conferência'}</small>` : '<p class="vazio">Ainda não calculada para este mês.</p>'}</div>`;
   }
-  shell(vendo ? 'ver' : 'meu', html); ligaMes();
+  shell(vendo ? 'ver' : 'meu', html); ligaMes(); fa.ligar();
+}
+
+/* ---------------- Avisos ----------------
+   Aparecem no topo do painel de quem é destinatário. Os não lidos ficam até a pessoa clicar em
+   "Entendi"; os fixados ficam até a data marcada (mesmo depois de lidos). A regra de quem recebe
+   é a mesma do banco (função eh_para), repetida aqui para o modo "ver como". */
+const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const DESTINOS = [['todos', 'Todos'], ['perfil:vendedor', 'Vendedores'], ['perfil:geral', 'Comissão geral'], ['perfil:financeiro', 'Financeiro'], ['unidade:ita', 'Itanhandu'], ['unidade:pa', 'Pouso Alto']];
+const destKey = (a) => (a.destino === 'todos' ? 'todos' : a.destino + ':' + a.alvo);
+const destNome = (a) => (DESTINOS.find((d) => d[0] === destKey(a)) || [0, a.alvo || '—'])[1];
+function ehPara(a, p) {
+  if (!p || !p.ativo) return false;
+  if (a.destino === 'todos') return true;
+  if (a.destino === 'unidade') return p.unidade === a.alvo;
+  if (a.destino === 'perfil') return a.alvo === 'vendedor' ? !!p.is_vendedor : a.alvo === 'financeiro' ? !!p.is_financeiro : a.alvo === 'geral' ? Number(p.pct_geral) > 0 : false;
+  return false;
+}
+const fixado = (a) => a.fixado_ate && a.fixado_ate >= hojeISO();
+const msgHTML = (t) => esc(t).replace(/\n/g, '<br>');
+// Monta a faixa de avisos de uma pessoa. "soLeitura" = modo "ver como" (não marca como lido).
+async function faixaAvisos(pessoa, soLeitura) {
+  if (!pessoa || !pessoa.id) return { html: '', ligar() {} };
+  let avs = [], lidos = [];
+  try { [avs, lidos] = await Promise.all([D.avisos(), D.lidos(pessoa.id)]); } catch (e) { console.warn('avisos', e); return { html: '', ligar() {} }; }
+  const L = new Set(lidos.map((l) => l.aviso)); const limite = addMes(mesAtual(), -2);
+  const lista = avs.filter((a) => a.ativo && a.autor !== pessoa.id && ehPara(a, pessoa) && (fixado(a) || (!L.has(a.id) && a.criado_em.slice(0, 10) >= limite)))
+    .sort((a, b) => (fixado(b) - fixado(a)) || (a.criado_em < b.criado_em ? 1 : -1));
+  if (!lista.length) return { html: '', ligar() {} };
+  const html = `<div class="avisos-faixa nao-print">${lista.map((a) => { const lido = L.has(a.id);
+    return `<div class="aviso-card ${fixado(a) ? 'fix' : ''} ${lido ? 'lido' : ''}" data-av="${a.id}"><span class="ai">${ic(fixado(a) ? 'pin' : 'bell')}</span><div style="flex:1;min-width:0"><b>${esc(a.titulo)}</b><div class="msg">${msgHTML(a.mensagem)}</div>
+<small>${new Date(a.criado_em).toLocaleDateString('pt-BR')}${fixado(a) ? ' · fixado até ' + dataBR(a.fixado_ate) : ''}${lido ? ' · lido' : ''}</small></div>
+${!lido && !soLeitura ? `<button class="btn sec" data-lido="${a.id}" style="min-height:38px">${ic('check', 16)} Entendi</button>` : ''}</div>`; }).join('')}</div>`;
+  return { html, ligar() {
+    $app.querySelectorAll('[data-lido]').forEach((b) => (b.onclick = async () => { b.disabled = true;
+      try { await q(sb.from('avisos_lidos').upsert({ aviso: Number(b.dataset.lido), pessoa: pessoa.id }, { onConflict: 'aviso,pessoa', ignoreDuplicates: true }));
+        const c = b.closest('.aviso-card'); if (c.classList.contains('fix')) { c.classList.add('lido'); b.remove(); } else c.remove(); toast('Marcado como lido.'); }
+      catch (e) { erro(e); b.disabled = false; } }));
+  } };
+}
+
+async function vAvisos() {
+  await D.unidades();
+  const [avs, ps, leit, lidosTodos] = await Promise.all([D.avisos(), D.pessoas(), q(sb.rpc('avisos_leitura')), q(sb.from('avisos_lidos').select('*'))]);
+  const LT = {}; leit.forEach((x) => (LT[x.aviso] = x));
+  const qtd = (k) => { const [d, al] = k === 'todos' ? ['todos', null] : k.split(':'); return ps.filter((p) => p.id !== S.me.id && ehPara({ destino: d, alvo: al }, p)).length; };
+  const ativos = avs.filter((a) => a.ativo), arq = avs.filter((a) => !a.ativo);
+  const card = (a) => { const t = LT[a.id] || { lidos: 0, total: 0 };
+    return `<div class="lin" style="align-items:flex-start;flex-wrap:wrap;${a.ativo ? '' : 'opacity:.6'}"><div class="t"><b>${esc(a.titulo)}</b>${fixado(a) ? ' <span class="chip sol">' + ic('pin', 12) + ' Fixado até ' + dataBR(a.fixado_ate) + '</span>' : ''}${a.ativo ? '' : ' <span class="chip cinza">Arquivado</span>'}
+<div style="margin:6px 0;color:var(--texto);font-size:14px;line-height:1.5;white-space:normal">${msgHTML(a.mensagem)}</div><small>${destNome(a)} · ${t.total} pessoa(s) · ${new Date(a.criado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small></div>
+<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end"><button class="chip ${Number(t.lidos) >= Number(t.total) && t.total > 0 ? 'ok' : 'al'}" data-quem="${a.id}" style="border:0;cursor:pointer" title="Ver quem já leu">Lido por ${t.lidos} de ${t.total}</button>
+<button class="btn sec" data-arq="${a.id}" data-v="${a.ativo ? 0 : 1}" style="min-height:36px;font-size:14px">${a.ativo ? 'Arquivar' : 'Reativar'}</button></div></div>`; };
+  shell('avisos', `${topo('Avisos', 'Mande um recado para a equipe. Aparece no topo do painel de cada pessoa.', '', false)}
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));align-items:start">
+<form class="card pad" id="f-av" style="display:flex;flex-direction:column;gap:14px"><h2 style="font-size:24px">Novo aviso</h2>
+<label class="campo">Título<input class="inp" name="titulo" maxlength="120" required placeholder="ex.: Pagamento das comissões de novembro"></label>
+<label class="campo">Mensagem<textarea class="inp" name="mensagem" maxlength="4000" required rows="4"></textarea></label>
+<fieldset style="border:0;padding:0;margin:0"><legend style="font-size:14px;font-weight:600;color:var(--madeira);margin-bottom:8px">Para quem</legend><div class="dest">${DESTINOS.map(([k, n], i) => `<label><input type="radio" name="dest" value="${k}" ${i === 0 ? 'checked' : ''}><span>${n} · ${qtd(k)}</span></label>`).join('')}</div></fieldset>
+<label class="campo">Fixar no topo do painel até (opcional)<input class="inp" type="date" name="fixado_ate" min="${hojeISO()}"><small style="font-weight:400;color:var(--suave)">Sem data, o aviso some do painel de cada pessoa quando ela clicar em "Entendi".</small></label>
+<div class="acoes" style="justify-content:flex-end"><button class="btn" type="submit">${ic('bell', 18)} Publicar aviso</button></div></form>
+<div class="card"><div class="pad"><h2 style="font-size:24px">Avisos enviados</h2><small style="color:var(--suave)">Clique em "Lido por" para ver quem já leu.</small></div>
+${ativos.map(card).join('') || '<div class="vazio">Nenhum aviso publicado ainda.</div>'}
+${arq.length ? `<details style="padding:8px 16px 14px"><summary style="cursor:pointer;color:var(--suave);font-weight:600">Arquivados (${arq.length})</summary>${arq.map(card).join('')}</details>` : ''}</div></div>`);
+  document.getElementById('f-av').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const [d, al] = f.get('dest') === 'todos' ? ['todos', null] : String(f.get('dest')).split(':');
+    const n = qtd(f.get('dest')); if (!n) { toast('Ninguém recebe este aviso. Escolha outro "Para quem".'); return; }
+    if (!confirm(`Publicar o aviso para ${destNome({ destino: d, alvo: al })} (${n} pessoa(s))?`)) return;
+    const bt = e.target.querySelector('[type=submit]'); bt.disabled = true;
+    try { await q(sb.from('avisos').insert({ titulo: String(f.get('titulo')).trim(), mensagem: String(f.get('mensagem')).trim(), destino: d, alvo: al, fixado_ate: f.get('fixado_ate') || null, autor: S.me.id }));
+      toast('Aviso publicado!'); render(); } catch (err) { erro(err); bt.disabled = false; }
+  };
+  $app.querySelectorAll('[data-arq]').forEach((b) => (b.onclick = async () => {
+    const v = b.dataset.v === '1'; if (!v && !confirm('Arquivar este aviso? Ele some do painel de todos (dá para reativar depois).')) return;
+    try { await q(sb.from('avisos').update({ ativo: v }).eq('id', Number(b.dataset.arq))); toast(v ? 'Aviso reativado.' : 'Aviso arquivado.'); render(); } catch (e) { erro(e); } }));
+  $app.querySelectorAll('[data-quem]').forEach((b) => (b.onclick = () => {
+    const a = avs.find((x) => x.id === Number(b.dataset.quem)); const dest = ps.filter((p) => p.id !== a.autor && ehPara(a, p));
+    const lid = {}; lidosTodos.filter((l) => l.aviso === a.id).forEach((l) => (lid[l.pessoa] = l.lido_em));
+    const ok = dest.filter((p) => lid[p.id]), nao = dest.filter((p) => !lid[p.id]);
+    const w = document.createElement('div'); w.className = 'modal-fundo';
+    w.innerHTML = `<div class="modal"><h2 style="font-size:24px">${esc(a.titulo)}</h2><p style="color:var(--suave);margin:4px 0 12px">Lido por ${ok.length} de ${dest.length}</p>
+${ok.map((p) => `<div class="lin"><span class="chip ok">${ic('check', 12)} Leu</span><div class="t"><b>${esc(p.nome)}</b><small>${new Date(lid[p.id]).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small></div></div>`).join('')}
+${nao.map((p) => `<div class="lin"><span class="chip al">Ainda não</span><div class="t"><b>${esc(p.nome)}</b><small>${p.auth_id ? curtoUnid(p.unidade) : 'ainda não criou a conta'}</small></div></div>`).join('')}
+<div class="acoes" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-x>Fechar</button></div></div>`;
+    document.body.appendChild(w); w.onclick = (ev) => { if (ev.target === w || ev.target.closest('[data-x]')) w.remove(); }; }));
 }
 
 /* ---------------- Metas do ano ----------------
@@ -587,7 +673,7 @@ ${novo ? '' : `<label style="display:flex;gap:10px;align-items:center"><input ty
 }
 
 /* ---------------- roteador ---------------- */
-const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, geral: vGeral, pagar: vPagar, pessoas: vPessoas, meu: () => vMeu(), ver: vVer };
+const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, geral: vGeral, pagar: vPagar, pessoas: vPessoas, meu: () => vMeu(), ver: vVer };
 async function render() {
   if (S.recuperando) return vLogin('recuperar');
   if (!S.session) return vLogin();

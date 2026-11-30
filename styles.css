@@ -177,3 +177,21 @@ tfoot td{background:#F3F7EF;font-weight:700;color:var(--g900);border-bottom:0}
 .metas .dif.ok{color:var(--ok-fg)}
 .metas .dif.al{color:var(--alerta-fg)}
 @media (max-width:860px){.metas .fixa{min-width:110px;max-width:130px}}
+
+/* ---------- Avisos ---------- */
+.avisos-faixa{display:flex;flex-direction:column;gap:10px;margin-bottom:18px}
+.aviso-card{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;background:#fff;border:1px solid var(--linha);border-left-width:1px}
+.aviso-card.fix{background:var(--sol-bg);border-color:#EBD77A}
+.aviso-card.lido{opacity:.8}
+.aviso-card .ai{width:36px;height:36px;flex:none;border-radius:10px;background:#E9F3E7;color:var(--g700);display:flex;align-items:center;justify-content:center}
+.aviso-card.fix .ai{background:var(--sol);color:#2B2010}
+.aviso-card b{color:var(--madeira);font-size:16px}
+.aviso-card .msg{margin:4px 0 6px;font-size:14px;line-height:1.5;color:var(--texto)}
+.aviso-card small{color:var(--suave);font-size:12px}
+.dest{display:flex;flex-wrap:wrap;gap:8px}
+.dest label{cursor:pointer}
+.dest input{position:absolute;opacity:0;pointer-events:none}
+.dest span{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid #CFD9C9;background:#fff;font-weight:600;font-size:14px;color:var(--g700)}
+.dest input:checked+span{background:var(--g700);border-color:var(--g700);color:#fff}
+.dest input:focus-visible+span{outline:2px solid var(--g500);outline-offset:2px}
+@media (max-width:860px){.aviso-card{flex-wrap:wrap}.aviso-card .btn{margin-left:48px}}
