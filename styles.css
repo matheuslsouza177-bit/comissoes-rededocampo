@@ -195,3 +195,12 @@ tfoot td{background:#F3F7EF;font-weight:700;color:var(--g900);border-bottom:0}
 .dest input:checked+span{background:var(--g700);border-color:var(--g700);color:#fff}
 .dest input:focus-visible+span{outline:2px solid var(--g500);outline-offset:2px}
 @media (max-width:860px){.aviso-card{flex-wrap:wrap}.aviso-card .btn{margin-left:48px}}
+
+/* ---------- Top 5 ---------- */
+.top5 .t5{display:flex;align-items:center;gap:12px;padding:8px 0}
+.top5 .t5n{flex:1;min-width:0}
+.top5 .t5n .barra{margin-top:6px;height:8px}
+.top5 .pos{width:40px;height:40px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'Barlow Condensed';font-weight:700;font-size:18px;background:#F0ECE2;color:var(--madeira)}
+.top5 .pos.p1{background:var(--sol);color:#2B2010}
+.top5 .pos.p2{background:#E3E6E8;color:#2B2620}
+.top5 .pos.p3{background:#EAD2B4;color:#3B2616}
