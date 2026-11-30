@@ -1,11 +1,10 @@
 -- =====================================================================
--- Rede do Campo · Sistema de Comissões — banco de dados (versão 1)
--- Cole este arquivo inteiro no Supabase: SQL Editor → New query → Run.
+-- Rede do Campo · Sistema de Comissões — banco de dados (estrutura base, versão 2)
+--
+-- ATENÇÃO: este arquivo é só a REFERÊNCIA da estrutura que já está no ar.
+-- NÃO rode de novo no Supabase. Mudanças novas ficam na pasta "migracoes/",
+-- uma por arquivo, em ordem de data.
 -- =====================================================================
-
--- >>> RESET (versão 2): apaga as tabelas da versão 1, que ainda estão vazias.
---     Só rode este arquivo assim enquanto não houver lançamentos de verdade.
-drop table if exists public.alteracoes, public.pagamentos, public.lancamentos, public.metas_loja, public.meses, public.pessoas cascade;
 
 -- ---------- Unidades ----------
 create table if not exists public.unidades (

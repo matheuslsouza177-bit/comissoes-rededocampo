@@ -162,3 +162,18 @@ tfoot td{background:#F3F7EF;font-weight:700;color:var(--g900);border-bottom:0}
   .ll label span{display:block;font-size:13px;font-weight:600;color:var(--madeira);margin-bottom:4px}
   .ll-box{background:transparent!important;border:0!important}
 }
+
+/* ---------- Metas do ano ---------- */
+.metas.ver-s1 .s2,.metas.ver-s2 .s1{display:none}
+.metas td{padding:6px 8px}
+.metas th{padding:10px 8px}
+.metas input.inp{min-width:104px;min-height:40px;padding:0 8px}
+.metas .fixa{position:sticky;left:0;z-index:1;background:#fff;min-width:150px;white-space:normal}
+.metas th.fixa{background:#FBFAF6}
+.metas .fixa small{display:block;color:var(--suave);font-size:12px;font-weight:400}
+.metas tr.grupo td{background:#EEF2D2;color:var(--g900);font-family:'Barlow Condensed';font-weight:700;font-size:15px;letter-spacing:.06em;text-transform:uppercase;padding:8px}
+.metas tr.soma td{background:#F3F7EF;font-weight:700;color:var(--g900);vertical-align:top}
+.metas .dif{display:block;font-size:12px;font-weight:700}
+.metas .dif.ok{color:var(--ok-fg)}
+.metas .dif.al{color:var(--alerta-fg)}
+@media (max-width:860px){.metas .fixa{min-width:110px;max-width:130px}}
