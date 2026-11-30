@@ -270,6 +270,45 @@ function tabelaGeral(geral) {
 <div class="desk tab-wrap"><table><thead><tr><th>Colaborador</th><th>Unidade-base</th><th class="r">Meta da loja</th><th class="r">Vendido</th><th class="r">Percentual</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div></div>`;
 }
 
+/* ---------------- E-mail (versão simples: abre o Gmail com o e-mail já escrito) ----------------
+   Nada é enviado sozinho: o Gmail abre numa aba nova e você confere e clica em Enviar. */
+function gmail({ to, bcc, su, body }) {
+  const ps = new URLSearchParams({ view: 'cm', fs: '1' });
+  if (to) ps.set('to', to); if (bcc) ps.set('bcc', bcc); if (su) ps.set('su', su); if (body) ps.set('body', body);
+  window.open('https://mail.google.com/mail/?' + ps.toString(), '_blank', 'noopener');
+}
+const assinatura = () => `\n\n${S.me.nome}\nRede do Campo · Trato Bom`;
+const pctTxt = (v) => String(v).replace('.', ',');
+// Quem recebe e-mail de comissão no mês: vendedores comissionados com lançamento + quem tem comissão geral
+function destinatariosComissao(d) {
+  const G = {}; d.geral.forEach((g) => (G[g.pessoa] = g));
+  return d.pessoas.filter((p) => p.ativo && ((comissionado(p) && ativoNoMes(p, S.mes) && d.L[p.id] && d.L[p.id].vendido != null) || G[p.id]))
+    .map((p) => { const l = comissionado(p) ? d.L[p.id] : null; const g = G[p.id];
+      return { p, l, g, total: (l ? Number(l.comissao) || 0 : 0) + (g ? Number(g.valor) || 0 : 0) }; })
+    .sort((a, b) => a.p.nome.localeCompare(b.p.nome));
+}
+function emailComissao(x, m) {
+  const { p, l, g } = x; const prazo = m.prazo || quintoDiaUtil(S.mes); const linhas = [];
+  if (l) { const pc = pctN(l.vendido, l.meta);
+    linhas.push(`Meta do mês: ${l.meta != null ? brl(l.meta) : '—'}`, `Total vendido: ${brl(l.vendido)}${pc != null ? ` (${Math.round(pc)}% da meta)` : ''}`, `Comissão de vendas: ${l.comissao != null ? brl(l.comissao) : 'ainda não lançada'}`); }
+  if (g) linhas.push(`Comissão geral (${pctTxt(g.pct)}% sobre ${curtoUnid(g.base)}): ${brl(g.valor)}${g.bateu ? '' : ' — a unidade não bateu a meta da loja neste mês'}`);
+  if (l && g) linhas.push(`Total a receber: ${brl(x.total)}`);
+  const aviso = m.status === 'fechado' ? `Pagamento até ${dataBR(prazo)}.` : 'Atenção: o mês ainda está em conferência e os valores podem mudar até o fechamento.';
+  return { to: p.email, su: `Sua comissão de ${mesLabel(S.mes)}${m.versao > 1 && m.status === 'fechado' ? ' (versão corrigida)' : ''} · Rede do Campo`,
+    body: `Olá, ${p.nome.split(' ')[0]}!\n\nSeu fechamento de comissões de ${mesLabel(S.mes)}:\n\n${linhas.join('\n')}\n\n${aviso}\n\nVeja os detalhes no sistema: ${SITE()}${assinatura()}` };
+}
+function emailFinanceiro(d, lista) {
+  const prazo = d.m.prazo || quintoDiaUtil(S.mes); const fin = d.pessoas.filter((p) => p.ativo && p.is_financeiro && p.id !== S.me.id);
+  const blocos = S.unidades.map((u) => { const li = [];
+    lista.forEach((x) => { if (x.l && Number(x.l.comissao) > 0 && x.p.unidade === u.id) li.push([x.p.nome + ' (vendas)', Number(x.l.comissao)]);
+      if (x.g && Number(x.g.valor) > 0 && x.g.base === u.id) li.push([x.p.nome + ' (comissão geral)', Number(x.g.valor)]); });
+    if (!li.length) return ''; const t = li.reduce((a, v) => a + v[1], 0);
+    return `${u.nome.toUpperCase()}\n${li.map(([n, v]) => `  ${n}: ${brl(v)}`).join('\n')}\n  Total ${curtoUnid(u.id)}: ${brl(t)}`; }).filter(Boolean);
+  const total = lista.reduce((a, x) => a + (x.l ? Number(x.l.comissao) || 0 : 0) + (x.g ? Number(x.g.valor) || 0 : 0), 0);
+  return { fin, to: fin.map((p) => p.email).join(','), su: `Comissões a pagar · ${mesLabel(S.mes)}${d.m.versao > 1 ? ' (versão corrigida)' : ''}`,
+    body: `Olá${fin.length === 1 ? ', ' + fin[0].nome.split(' ')[0] : ''}!\n\nO fechamento de comissões de ${mesLabel(S.mes)} está liberado.\n\n${blocos.join('\n\n')}\n\nTOTAL A PAGAR: ${brl(total)}\nPrazo de pagamento: ${dataBR(prazo)}\n\nNo sistema você vê o relatório completo, imprime ou salva em PDF e marca cada pagamento como pago: ${SITE()}#/pagar${assinatura()}` };
+}
+
 async function vFechamento() {
   const d = await carregarMes(S.mes); const alt = await D.alteracoes().catch(() => []);
   const T = d.tot(d.vend); const G = d.geral.reduce((a, g) => a + Number(g.valor), 0);
@@ -291,11 +330,29 @@ ${!fechado && falta.length ? `<div class="aviso laranja" style="margin:0">${ic('
 <div style="border-top:1px solid var(--linha);padding-top:10px"><small style="color:var(--suave);font-weight:700">TOTAL A PAGAR</small><div style="font-family:'Barlow Condensed';font-size:32px;font-weight:700;color:var(--g700)">${brl(T.com + G)}</div></div></div></div>
 ${S.unidades.map((u) => tabelaUnidade(u, d.porUnid[u.id], d)).join('')}
 ${tabelaGeral(d.geral)}
+${(() => { const lista = destinatariosComissao(d); if (!lista.length) return '';
+  return `<div class="card nao-print" style="margin-bottom:16px"><div class="pad" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center"><div style="flex:1 1 280px"><h2 style="font-size:23px">Enviar por e-mail</h2><small style="color:var(--suave)">Cada botão abre o Gmail com o e-mail já escrito. Você confere e clica em Enviar.${fechado ? '' : ' <b style="color:var(--alerta-fg)">O mês ainda está aberto: o e-mail avisa que os valores podem mudar.</b>'}</small></div>
+<div class="acoes"><button class="btn sec" id="em-todos">${ic('user', 18)} Enviar para todos · <span id="em-cont">1 de ${lista.length}</span></button><button class="btn sec" id="em-fin">${ic('coin', 18)} Enviar ao financeiro</button></div></div>
+${lista.map((x, i) => `<div class="lin"><div class="t"><b>${esc(x.p.nome)}</b><small>${x.l ? 'vendas ' + (x.l.comissao != null ? brl(x.l.comissao) : '—') : ''}${x.l && x.g ? ' · ' : ''}${x.g ? 'comissão geral ' + brl(x.g.valor) : ''}</small></div><span class="chip ok" data-em-ok="${i}" style="display:none">${ic('check', 12)} aberto</span><button class="btn sec" data-em="${i}" style="min-height:38px" aria-label="Abrir e-mail para ${esc(x.p.nome)}">${ic('edit', 16)} E-mail</button></div>`).join('')}</div>`; })()}
 <div class="so-print"><p><b>Total a pagar: ${brl(T.com + G)}</b> (vendas ${brl(T.com)} + comissão geral ${brl(G)})</p></div>
 <p style="font-size:13px;color:var(--suave)">* média com menos de 3 meses (vendedor novo).</p>
 ${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin-bottom:6px">Registro de alterações</h2>${alt.map((a) => `<div style="padding:8px 0;border-bottom:1px solid #F0ECE2;font-size:14px"><small style="color:var(--suave)">${new Date(a.em).toLocaleString('pt-BR')}</small><div>${esc(a.descricao)}</div></div>`).join('')}</div>` : ''}`);
   ligaMes();
   document.getElementById('imprimir').onclick = () => window.print();
+  const lista = destinatariosComissao(d); const abertos = new Set();
+  const abre = (i) => { gmail(emailComissao(lista[i], d.m)); abertos.add(i); const ok = $app.querySelector(`[data-em-ok="${i}"]`); if (ok) ok.style.display = '';
+    const prox = lista.findIndex((_, k) => !abertos.has(k)); const c = document.getElementById('em-cont'); if (c) c.textContent = prox < 0 ? 'todos abertos' : `${prox + 1} de ${lista.length}`; };
+  $app.querySelectorAll('[data-em]').forEach((b) => (b.onclick = () => abre(Number(b.dataset.em))));
+  const et = document.getElementById('em-todos');
+  if (et) et.onclick = () => { const prox = lista.findIndex((_, k) => !abertos.has(k));
+    if (prox < 0) { toast('Todos os e-mails já foram abertos.'); return; }
+    if (!abertos.size) toast('Abre um e-mail por vez. Envie no Gmail e volte aqui para abrir o próximo.', 5000);
+    abre(prox); };
+  const ef = document.getElementById('em-fin');
+  if (ef) ef.onclick = () => { const e = emailFinanceiro(d, lista);
+    if (!e.fin.length) { toast('Ninguém com perfil Financeiro cadastrado.'); return; }
+    if (!fechado && !confirm(`${mesLabel(S.mes)} ainda não foi fechado. Mandar o relatório ao financeiro mesmo assim?`)) return;
+    gmail(e); };
   const salvaMes = async (status) => q(sb.from('meses').upsert({ mes: S.mes, status, prazo: document.getElementById('prazo').value || null }, { onConflict: 'mes' }));
   const f = document.getElementById('fechar');
   if (f) f.onclick = async () => {
@@ -444,6 +501,7 @@ async function vAvisos() {
 <label class="campo">Mensagem<textarea class="inp" name="mensagem" maxlength="4000" required rows="4"></textarea></label>
 <fieldset style="border:0;padding:0;margin:0"><legend style="font-size:14px;font-weight:600;color:var(--madeira);margin-bottom:8px">Para quem</legend><div class="dest">${DESTINOS.map(([k, n], i) => `<label><input type="radio" name="dest" value="${k}" ${i === 0 ? 'checked' : ''}><span>${n} · ${qtd(k)}</span></label>`).join('')}</div></fieldset>
 <label class="campo">Fixar no topo do painel até (opcional)<input class="inp" type="date" name="fixado_ate" min="${hojeISO()}"><small style="font-weight:400;color:var(--suave)">Sem data, o aviso some do painel de cada pessoa quando ela clicar em "Entendi".</small></label>
+<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="email"><span><b>Enviar também por e-mail</b><br><small style="color:var(--suave)">Depois de publicar, abre o Gmail com os destinatários em cópia oculta.</small></span></label>
 <div class="acoes" style="justify-content:flex-end"><button class="btn" type="submit">${ic('bell', 18)} Publicar aviso</button></div></form>
 <div class="card"><div class="pad"><h2 style="font-size:24px">Avisos enviados</h2><small style="color:var(--suave)">Clique em "Lido por" para ver quem já leu.</small></div>
 ${ativos.map(card).join('') || '<div class="vazio">Nenhum aviso publicado ainda.</div>'}
@@ -453,8 +511,16 @@ ${arq.length ? `<details style="padding:8px 16px 14px"><summary style="cursor:po
     const n = qtd(f.get('dest')); if (!n) { toast('Ninguém recebe este aviso. Escolha outro "Para quem".'); return; }
     if (!confirm(`Publicar o aviso para ${destNome({ destino: d, alvo: al })} (${n} pessoa(s))?`)) return;
     const bt = e.target.querySelector('[type=submit]'); bt.disabled = true;
-    try { await q(sb.from('avisos').insert({ titulo: String(f.get('titulo')).trim(), mensagem: String(f.get('mensagem')).trim(), destino: d, alvo: al, fixado_ate: f.get('fixado_ate') || null, autor: S.me.id }));
-      toast('Aviso publicado!'); render(); } catch (err) { erro(err); bt.disabled = false; }
+    const titulo = String(f.get('titulo')).trim(), mensagem = String(f.get('mensagem')).trim();
+    try { await q(sb.from('avisos').insert({ titulo, mensagem, destino: d, alvo: al, fixado_ate: f.get('fixado_ate') || null, autor: S.me.id }));
+      toast('Aviso publicado!'); await render();
+      if (f.get('email')) {  // o Gmail só pode abrir com um clique, por isso a janelinha
+        const dest = ps.filter((p) => p.id !== S.me.id && ehPara({ destino: d, alvo: al }, p) && p.email);
+        const w = document.createElement('div'); w.className = 'modal-fundo';
+        w.innerHTML = `<div class="modal"><h2 style="font-size:24px">Aviso publicado</h2><p style="color:var(--suave)">Agora abra o e-mail no Gmail: vai para ${dest.length} pessoa(s) em cópia oculta (ninguém vê o e-mail dos outros).</p><div class="acoes" style="justify-content:flex-end"><button class="btn sec" data-x>Agora não</button><button class="btn" data-g>${ic('edit', 18)} Abrir no Gmail</button></div></div>`;
+        document.body.appendChild(w); w.onclick = (ev) => { if (ev.target === w || ev.target.closest('[data-x]')) w.remove(); };
+        w.querySelector('[data-g]').onclick = () => { gmail({ to: S.me.email, bcc: dest.map((p) => p.email).join(','), su: titulo + ' · Rede do Campo', body: mensagem + `\n\nVeja também no sistema: ${SITE()}` + assinatura() }); w.remove(); };
+      } } catch (err) { erro(err); bt.disabled = false; }
   };
   $app.querySelectorAll('[data-arq]').forEach((b) => (b.onclick = async () => {
     const v = b.dataset.v === '1'; if (!v && !confirm('Arquivar este aviso? Ele some do painel de todos (dá para reativar depois).')) return;
@@ -617,10 +683,10 @@ function convite(p, cod) { return `Olá, ${p.nome}! Seu acesso ao sistema de com
 async function vPessoas() {
   await D.unidades(); const ps = await D.pessoas();
   const papeis = (p) => [p.is_admin && '<span class="chip cinza">Administrador</span>', p.is_vendedor && (p.sem_comissao ? '<span class="chip cinza">Vende · sem comissão</span>' : '<span class="chip ok">Vendedor</span>'), p.is_financeiro && '<span class="chip" style="background:#E3EEF8;color:#1F4E79">Financeiro</span>', Number(p.pct_geral) > 0 && `<span class="chip sol">Comissão geral ${String(p.pct_geral).replace('.', ',')}%</span>`].filter(Boolean).join(' ') || '<span class="chip al">Sem permissão</span>';
-  const conta = (p) => (!p.ativo ? '<span class="chip cinza">Inativo</span>' : p.auth_id ? '<span class="chip ok">Conta criada</span>' : '<span class="chip sol">Aguardando cadastro</span>');
+  const conta = (p) => (!p.ativo ? '<span class="chip cinza">Inativo</span>' : p.auth_id ? ('cadastro_ok_em' in p && !p.cadastro_ok_em ? '<span class="chip sol">Conta criada · dados pendentes</span>' : '<span class="chip ok">Conta criada</span>') : '<span class="chip sol">Aguardando cadastro</span>');
   const conv = (p) => (!p.auth_id && p.ativo ? `<button class="btn sec" data-conv="${p.id}">Copiar convite</button>` : '')
     + (p.ativo && (p.is_vendedor || Number(p.pct_geral) > 0) ? `<a class="btn sec" href="#/ver?p=${p.id}" title="Ver o painel como ${esc(p.nome)} vê" aria-label="Ver o painel de ${esc(p.nome)}">${ic('eye', 16)}</a>` : '');
-  const rows = ps.map((p) => `<tr style="${p.ativo ? '' : 'opacity:.5'}"><td><b>${esc(p.nome)}</b><br><small style="color:var(--suave)">${esc(p.email)}</small></td><td>${papeis(p)}</td><td>${curtoUnid(p.unidade)}</td><td>${conta(p)}</td><td class="r"><div style="display:flex;gap:8px;justify-content:flex-end">${conv(p)}<button class="btn sec" data-ed="${p.id}">${ic('edit', 16)} Editar</button></div></td></tr>`).join('');
+  const rows = ps.map((p) => `<tr style="${p.ativo ? '' : 'opacity:.5'}"><td><b>${esc(p.nome)}</b>${p.nome_completo ? ` <small style="color:var(--suave)">· ${esc(p.nome_completo)}</small>` : ''}<br><small style="color:var(--suave)">${esc(p.email)}${p.celular ? ' · ' + esc(celFmt(p.celular)) : ''}</small></td><td>${papeis(p)}</td><td>${curtoUnid(p.unidade)}</td><td>${conta(p)}</td><td class="r"><div style="display:flex;gap:8px;justify-content:flex-end">${conv(p)}<button class="btn sec" data-ed="${p.id}">${ic('edit', 16)} Editar</button></div></td></tr>`).join('');
   const mrows = ps.map((p) => `<div class="lin" style="${p.ativo ? '' : 'opacity:.5'};flex-wrap:wrap"><div class="t"><b>${esc(p.nome)}</b><small>${curtoUnid(p.unidade)} · ${esc(p.email)}</small><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">${papeis(p)} ${conta(p)}</div></div><div style="display:flex;gap:8px">${conv(p)}<button class="btn sec" data-ed="${p.id}" aria-label="Editar ${esc(p.nome)}">${ic('edit', 16)}</button></div></div>`).join('');
   shell('pessoas', `${topo('Pessoas e permissões', 'Cadastre a equipe e escolha o que cada um pode ver', `<button class="btn" id="nova">${ic('plus', 18)} Cadastrar pessoa</button>`, false)}
 <div class="aviso">${ic('info')}<div><b>Como funciona:</b> cadastre a pessoa com o e-mail dela e marque as permissões. Ela já aparece nos lançamentos. Depois clique em <b>Copiar convite</b> e mande por WhatsApp ou e-mail: a própria pessoa cria a senha em "Primeiro acesso". Para criar a conta é preciso o e-mail cadastrado aqui <b>e</b> o código do convite, que vale uma vez só.</div></div>
@@ -641,6 +707,10 @@ function editarPessoa(p0) {
 <label class="campo">Nome<input class="inp" name="nome" value="${esc(p.nome)}" required></label>
 <label class="campo">E-mail<input class="inp" type="email" name="email" value="${esc(p.email)}" required ${p.auth_id ? 'readonly' : ''}>${p.auth_id ? '<small style="font-weight:400;color:var(--suave)">Já tem conta criada com este e-mail.</small>' : ''}</label>
 <label class="campo">Unidade<select class="inp" name="unidade">${opt(p.unidade)}</select></label>
+${novo ? '' : `<fieldset style="border:1px solid var(--linha);border-radius:12px;padding:12px;display:flex;flex-wrap:wrap;gap:10px"><legend style="font-weight:700;color:var(--madeira)">Dados pessoais</legend><small style="flex:1 1 100%;color:var(--suave)">${p.cadastro_ok_em ? 'Informados pela pessoa em ' + new Date(p.cadastro_ok_em).toLocaleDateString('pt-BR') + '.' : 'A pessoa preenche ao entrar no sistema pela primeira vez.'}</small>
+<label class="campo" style="flex:1 1 100%">Nome completo<input class="inp" name="nome_completo" maxlength="120" value="${esc(p.nome_completo || '')}"></label>
+<label class="campo" style="flex:1 1 150px">Nascimento<input class="inp" type="date" name="nascimento" value="${p.nascimento || ''}"></label>
+<label class="campo" style="flex:1 1 150px">Celular<input class="inp" type="tel" name="celular" value="${esc(celFmt(p.celular))}"></label></fieldset>`}
 <label class="campo">Começou em<input class="inp" type="date" name="inicio" value="${p.inicio || ''}"><small style="font-weight:400;color:var(--suave)">Opcional. A partir deste mês entra nos lançamentos e na média.</small></label>
 <fieldset style="border:1px solid var(--linha);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px"><legend style="font-weight:700;color:var(--madeira)">Permissões</legend>
 <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_vendedor" ${p.is_vendedor ? 'checked' : ''}><span><b>Vendedor</b><br><small style="color:var(--suave)">Comissão lançada todo mês. Vê só os próprios números.</small></span></label>
@@ -663,6 +733,7 @@ ${novo ? '' : `<label style="display:flex;gap:10px;align-items:center"><input ty
     if (pct && !f.get('base_geral')) { toast('Escolha a unidade da comissão geral.'); return; }
     const up = { nome: String(f.get('nome')).trim(), unidade: f.get('unidade') || null, inicio: f.get('inicio') || null, is_vendedor: !!f.get('is_vendedor'), sem_comissao: !!f.get('is_vendedor') && !!f.get('sem_comissao'), is_financeiro: !!f.get('is_financeiro'), pct_geral: pct || null, base_geral: pct ? f.get('base_geral') : null };
     if (!p.auth_id) up.email = String(f.get('email')).trim().toLowerCase();
+    if (!novo && 'cadastro_ok_em' in p) { up.nome_completo = String(f.get('nome_completo') || '').trim() || null; up.nascimento = f.get('nascimento') || null; up.celular = String(f.get('celular') || '').replace(/\D/g, '') || null; }
     if (!eu) { up.is_admin = !!f.get('is_admin'); if (!novo) up.ativo = !!f.get('ativo'); }
     if (up.is_vendedor && !up.unidade) { toast('Vendedor precisa de uma unidade.'); return; }
     try {
@@ -672,12 +743,46 @@ ${novo ? '' : `<label style="display:flex;gap:10px;align-items:center"><input ty
   };
 }
 
+/* ---------------- Cadastro completo (obrigatório depois de entrar) ---------------- */
+const celFmt = (c) => { const d = String(c || '').replace(/\D/g, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
+// só cobra se o banco já tiver a coluna (migração 04); antes disso, segue normal
+const precisaCadastro = () => S.me && S.me.ativo && 'cadastro_ok_em' in S.me && !S.me.cadastro_ok_em;
+function vCompletar() {
+  const me = S.me; const hoje = new Date(); const max = `${hoje.getFullYear() - 14}-12-31`;
+  $app.innerHTML = `<div class="login-form" style="min-height:100vh"><div class="box" style="max-width:460px"><img src="logo.png" alt="Rede do Campo · Trato Bom">
+<form class="card pad" id="fc" style="display:flex;flex-direction:column;gap:14px;padding:28px">
+<h1 style="font-size:28px">Complete seu cadastro</h1>
+<p style="margin:0;color:var(--suave);font-size:14px;line-height:1.5">Antes de continuar, confira e complete seus dados. Leva menos de um minuto e só precisa fazer uma vez.</p>
+<label class="campo">Nome completo<input class="inp" name="nome" autocomplete="name" required minlength="5" maxlength="120" value="${esc(me.nome_completo || '')}" placeholder="Seu nome e sobrenome"></label>
+<label class="campo">Data de nascimento<input class="inp" type="date" name="nasc" autocomplete="bday" required min="1930-01-01" max="${max}" value="${me.nascimento || ''}"></label>
+<label class="campo">Celular (com DDD)<input class="inp" type="tel" name="cel" autocomplete="tel-national" inputmode="tel" required placeholder="(35) 99999-9999" value="${esc(celFmt(me.celular))}"></label>
+<label class="campo">E-mail<input class="inp" value="${esc(me.email || '')}" readonly style="background:#F6F4EE"><small style="font-weight:400;color:var(--suave)">É o seu login. Se estiver errado, fale com o administrador.</small></label>
+<button class="btn" type="submit" style="min-height:50px;font-size:17px">${ic('check', 18)} Salvar e continuar</button>
+<button class="btn sec" type="button" id="sair">Sair</button>
+<p id="msg" style="margin:0;font-size:14px;color:var(--alerta-fg)"></p></form></div></div>`;
+  const f = document.getElementById('fc'), msg = document.getElementById('msg');
+  f.cel.oninput = () => { const d = f.cel.value.replace(/\D/g, '').slice(0, 11); f.cel.value = d.length > 2 ? `(${d.slice(0, 2)}) ${d.length > 10 ? d.slice(2, 7) + '-' + d.slice(7) : d.length > 6 ? d.slice(2, 6) + '-' + d.slice(6) : d.slice(2)}` : d; };
+  document.getElementById('sair').onclick = () => sb.auth.signOut();
+  f.onsubmit = async (e) => {
+    e.preventDefault(); msg.textContent = '';
+    const nome = f.nome.value.trim().replace(/\s+/g, ' '), cel = f.cel.value.replace(/\D/g, '');
+    if (!nome.includes(' ')) { msg.textContent = 'Digite o nome completo (nome e sobrenome).'; return; }
+    if (cel.length < 10 || cel.length > 11) { msg.textContent = 'Confira o celular: DDD + número.'; return; }
+    const bt = f.querySelector('[type=submit]'); bt.disabled = true;
+    try { await q(sb.rpc('completar_cadastro', { p_nome: nome, p_nascimento: f.nasc.value, p_celular: cel }));
+      await carregarMe(); toast('Cadastro completo. Obrigado!'); render(); }
+    catch (err) { bt.disabled = false; const m = String(err.message || '');
+      msg.textContent = /NOME/.test(m) ? 'Digite o nome completo.' : /NASCIMENTO/.test(m) ? 'Confira a data de nascimento.' : /CELULAR/.test(m) ? 'Confira o celular: DDD + número.' : 'Não foi possível salvar: ' + m; }
+  };
+}
+
 /* ---------------- roteador ---------------- */
 const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, geral: vGeral, pagar: vPagar, pessoas: vPessoas, meu: () => vMeu(), ver: vVer };
 async function render() {
   if (S.recuperando) return vLogin('recuperar');
   if (!S.session) return vLogin();
   if (!S.me) { $app.innerHTML = '<div class="carregando">Carregando…</div>'; return; }
+  if (precisaCadastro()) return vCompletar();
   let r = (location.hash.replace(/^#\/?/, '') || '').split('?')[0];
   const ok = menu().map((x) => x[0]); if (S.me.is_admin) ok.push('ver');
   if (!ok.includes(r)) { r = rotaPadrao(); if (r !== 'sem-acesso' && location.hash !== '#/' + r) { history.replaceState(null, '', '#/' + r); } }
