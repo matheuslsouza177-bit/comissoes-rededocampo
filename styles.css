@@ -223,3 +223,18 @@ tfoot td{background:#F3F7EF;font-weight:700;color:var(--g900);border-bottom:0}
 .fxe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 44px;gap:8px;align-items:end;margin-bottom:8px}
 .fxe label{display:flex;flex-direction:column;gap:2px;font-size:0}
 .fxe.cab{font-size:12px;font-weight:700;color:var(--suave);text-transform:uppercase;letter-spacing:.05em;margin-bottom:0}
+
+.mes-pick{position:relative;display:inline-flex;align-items:center;background:#fff;border:1px solid #DDD7C8;border-radius:12px}
+.mes-seta{width:44px;height:46px;border:0;background:transparent;font-size:24px;line-height:1;color:var(--g700);cursor:pointer;border-radius:12px}
+.mes-seta:hover,.mes-atual:hover{background:#F3F7EF}
+.mes-atual{min-width:150px;height:46px;border:0;border-left:1px solid #EFEBE0;border-right:1px solid #EFEBE0;background:transparent;font-weight:700;font-size:16px;color:var(--madeira);cursor:pointer}
+.mes-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:30;width:280px;background:#fff;border:1px solid var(--linha);border-radius:14px;box-shadow:0 12px 30px rgba(59,38,22,.15);padding:12px}
+.mes-ano{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.mes-ano b{font-size:17px;color:var(--madeira)}
+.mes-ano button{width:40px;height:40px;border:1px solid var(--linha);background:#fff;border-radius:10px;font-size:20px;color:var(--g700);cursor:pointer}
+.mes-grade{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.mes-grade button{height:44px;border:1px solid var(--linha);background:#fff;border-radius:10px;font-weight:600;color:var(--madeira);cursor:pointer}
+.mes-grade button.hoje{border-color:var(--lima)}
+.mes-grade button.on{background:var(--g700);border-color:var(--g700);color:#fff}
+@media (max-width:860px){.mes-pick{width:100%;justify-content:space-between}.mes-atual{flex:1}.mes-pop{left:0;right:0;width:auto}}
+@media print{.mes-pick{display:none}}

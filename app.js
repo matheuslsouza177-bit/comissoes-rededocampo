@@ -121,9 +121,30 @@ ${it.length > 1 ? `<nav class="mnav" aria-label="Menu">${mob}</nav>` : ''}</div>
     w.onclick = (ev) => { if (ev.target === w || ev.target.closest('[data-x]') || ev.target.closest('a')) fecha(); }; };
 }
 function topo(t, sub, extra = '', comMes = true) {
-  return `<div class="topo"><div><h1>${t}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="acoes">${comMes ? `<label class="campo" style="flex-direction:row;align-items:center;gap:8px"><span class="desk" style="font-weight:600;color:var(--suave)">Mês</span><input class="inp" type="month" id="sel-mes" value="${S.mes.slice(0, 7)}" style="width:auto"></label>` : ''}${extra}</div></div>`;
+  const curto = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const [y] = S.mes.split('-').map(Number);
+  const sel = comMes ? `<div class="mes-pick" id="mes-pick">
+<button type="button" class="mes-seta" data-mes-delta="-1" aria-label="Mês anterior">‹</button>
+<button type="button" class="mes-atual" id="mes-abrir" aria-haspopup="true" aria-expanded="false">${mesLabel(S.mes)}</button>
+<button type="button" class="mes-seta" data-mes-delta="1" aria-label="Próximo mês">›</button>
+<div class="mes-pop" id="mes-pop" hidden>
+<div class="mes-ano"><button type="button" data-ano="-1" aria-label="Ano anterior">‹</button><b id="mes-ano-txt">${y}</b><button type="button" data-ano="1" aria-label="Próximo ano">›</button></div>
+<div class="mes-grade">${curto.map((m, i) => `<button type="button" data-mes-num="${i + 1}">${m}</button>`).join('')}</div>
+</div></div>` : '';
+  return `<div class="topo"><div><h1>${t}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="acoes">${sel}${extra}</div></div>`;
 }
-function ligaMes() { const el = document.getElementById('sel-mes'); if (el) el.onchange = () => el.value && setMes(el.value + '-01'); }
+function ligaMes() {
+  const box = document.getElementById('mes-pick'); if (!box) return;
+  const pop = document.getElementById('mes-pop'), abrir = document.getElementById('mes-abrir'), anoTxt = document.getElementById('mes-ano-txt');
+  let ano = Number(S.mes.slice(0, 4));
+  const pinta = () => { anoTxt.textContent = ano; box.querySelectorAll('[data-mes-num]').forEach((b) => {
+    const m = `${ano}-${String(b.dataset.mesNum).padStart(2, '0')}-01`; b.classList.toggle('on', m === S.mes); b.classList.toggle('hoje', m === mesAtual()); }); };
+  box.querySelectorAll('[data-mes-delta]').forEach((b) => (b.onclick = () => setMes(addMes(S.mes, Number(b.dataset.mesDelta)))));
+  abrir.onclick = (e) => { e.stopPropagation(); const fechado = pop.hidden; pop.hidden = !fechado; abrir.setAttribute('aria-expanded', String(fechado)); ano = Number(S.mes.slice(0, 4)); pinta(); };
+  box.querySelectorAll('[data-ano]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); ano += Number(b.dataset.ano); pinta(); }));
+  box.querySelectorAll('[data-mes-num]').forEach((b) => (b.onclick = () => setMes(`${ano}-${String(b.dataset.mesNum).padStart(2, '0')}-01`)));
+  document.addEventListener('click', (e) => { if (!box.contains(e.target)) { pop.hidden = true; abrir.setAttribute('aria-expanded', 'false'); } }, { once: true });
+}
 const statusChip = (m) => (m.status === 'fechado' ? `<span class="chip cinza">${ic('lock', 13)} Fechado</span>` : '<span class="chip al">Em aberto</span>');
 
 /* ---------------- telas ---------------- */
@@ -173,7 +194,7 @@ async function carregarMes(mes, comHist = true) {
   await D.unidades();
   const prev = [addMes(mes, -1), addMes(mes, -2), addMes(mes, -3)];
   const [pessoas, lanc, m, metasLoja, geral, hist, resumo, imps] = await Promise.all([D.pessoas(), D.lanc(mes), D.mes(mes), D.metasLoja(mes), D.geral(mes), comHist ? D.lancMeses(prev) : [], D.resumo(mes).catch(() => []),
-    S.me.is_admin ? q(sb.from('importacoes').select('unidade,em,periodo').eq('mes', mes).order('em', { ascending: false })).catch(() => []) : []]);
+    S.me.is_admin ? q(sb.from('importacoes').select('unidade,em,periodo').eq('mes', mes).eq('tipo', 'faturado').order('em', { ascending: false })).catch(() => []) : []]);
   const R = {}; resumo.forEach((r) => (R[r.unidade] = r)); const IMP = {}; imps.forEach((i) => { if (!IMP[i.unidade]) IMP[i.unidade] = i; });
   const L = {}; lanc.forEach((l) => (L[l.pessoa] = l));
   const vend = pessoas.filter((p) => p.is_vendedor && ativoNoMes(p, mes));
@@ -223,14 +244,14 @@ async function vLancar() {
   const fechado = d.m.status === 'fechado'; const dis = fechado ? 'disabled' : '';
   const lista = d.porUnid[aba];
   const linhas = lista.map((p) => { const l = d.L[p.id] || {}; const md = d.med[p.id]; const sc = !comissionado(p);
-    const dica = sc ? 'vende, mas não é comissionado · conta só no total da loja' : md ? `média ${md.meses === 1 ? 'de 1 mês' : md.meses + ' meses'}: ${brl(md.media)}` : 'sem histórico';
+    const dica = (sc ? 'vende, mas não é comissionado · conta só no total da loja' : md ? `média ${md.meses === 1 ? 'de 1 mês' : md.meses + ' meses'}: ${brl(md.media)}` : 'sem histórico') + (l.liquidado != null ? ` · recebido ${brl(l.liquidado)}` : '');
     const semCampo = (cls, rot) => `<div class="${cls}" style="text-align:right;color:var(--suave)"><span class="mob" style="font-size:13px;font-weight:600;color:var(--madeira);text-align:left">${rot}</span>—</div>`;
     return `<div class="ll" data-p="${p.id}"${sc ? ' data-sc' : ''}><div class="nome"><b>${esc(p.nome)}</b>${sc ? ' ' + chipSemCom : ''}<small>${dica}</small></div>
 ${sc ? semCampo('meta-c', 'Meta do mês') : `<label class="meta-c"><span>Meta do mês</span><input class="inp num" inputmode="decimal" data-f="meta" value="${num2(l.meta)}" placeholder="0,00" ${dis} aria-label="Meta de ${esc(p.nome)}"></label>`}
 <label class="vend-c"><span>Total vendido</span><input class="inp num" inputmode="decimal" data-f="vendido" value="${num2(l.vendido)}" placeholder="0,00" ${dis} aria-label="Vendido por ${esc(p.nome)}"></label>
 ${sc ? semCampo('com-c', 'Comissão') : `<label class="com-c"><span>Comissão</span><input class="inp num" inputmode="decimal" data-f="comissao" value="${num2(l.comissao)}" placeholder="0,00" ${dis} aria-label="Comissão de ${esc(p.nome)}"></label>`}
 <div class="pc c" data-pc>${sc ? '' : chipPct(pctN(l.vendido, l.meta))}</div></div>`; }).join('');
-  shell('lancar', `${topo('Lançar comissões', 'Digite meta, total vendido e comissão de cada vendedor. O resto o sistema calcula.')}
+  shell('lancar', `${topo('Lançar comissões', 'Digite meta, total vendido e comissão de cada vendedor. A comissão é só sobre o liquidado (recebido no mês): importando os liquidados do Órix, ela é preenchida sozinha.')}
 ${fechado ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(S.mes)} está fechado.</b> Para corrigir, reabra o mês em <a href="#/fechamento">Relatórios e fechamento</a>.</div></div>` : ''}
 ${Object.keys(d.IMP).length ? `<div class="aviso">${ic('info')}<div><b>Vendido importado do Órix:</b> ${Object.values(d.IMP).map((i) => `${curtoUnid(i.unidade)} (${esc(i.periodo || '')}, em ${new Date(i.em).toLocaleDateString('pt-BR')})`).join(' · ')}. Se importar de novo, o vendido é recalculado. <a href="#/vendas">Ver as notas</a></div></div>` : ''}
 <div class="abas" role="tablist">${S.unidades.map((u) => `<button role="tab" data-aba="${u.id}" class="${u.id === aba ? 'on' : ''}">${curtoUnid(u.id)} · ${d.porUnid[u.id].length}</button>`).join('')}</div>
@@ -275,10 +296,10 @@ function tabelaUnidade(u, lista, d) {
 }
 function tabelaGeral(geral) {
   if (!geral.length) return '';
-  const rows = geral.map((g) => `<tr><td><b>${esc(g.nome)}</b></td><td>${curtoUnid(g.base)}</td><td class="r">${g.meta_loja != null ? brl(g.meta_loja) : 'não definida'}</td><td class="r">${brl(g.vendido_base)}</td><td class="r">${String(g.pct).replace('.', ',')}%</td><td class="r ${Number(g.valor) ? 'verde' : ''}">${brl(g.valor)}${g.bateu ? '' : '<br><small style="color:var(--alerta-fg)">meta da loja não batida</small>'}</td></tr>`).join('');
+  const rows = geral.map((g) => `<tr><td><b>${esc(g.nome)}</b></td><td>${curtoUnid(g.base)}</td><td class="r">${g.meta_loja != null ? brl(g.meta_loja) : 'não definida'}</td><td class="r">${brl(g.vendido_base)}</td><td class="r">${g.liquidado_base != null ? brl(g.liquidado_base) : '<small style="color:var(--alerta-fg)">não importado</small>'}</td><td class="r">${String(g.pct).replace('.', ',')}%</td><td class="r ${Number(g.valor) ? 'verde' : ''}">${brl(g.valor)}${g.bateu ? '' : '<br><small style="color:var(--alerta-fg)">meta da loja não batida</small>'}</td></tr>`).join('');
   const mrows = geral.map((g) => `<div class="lin"><div class="t"><b>${esc(g.nome)}</b><small>${curtoUnid(g.base)} · ${String(g.pct).replace('.', ',')}% · ${g.bateu ? 'meta batida' : 'meta não batida'}</small></div><div class="v"><b>${brl(g.valor)}</b></div></div>`).join('');
   return `<div class="card" style="margin-bottom:16px"><div class="cab-unid">${ic('users')}<h3>Comissão geral</h3></div>
-<div class="desk tab-wrap"><table><thead><tr><th>Colaborador</th><th>Unidade-base</th><th class="r">Meta da loja</th><th class="r">Vendido</th><th class="r">Percentual</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div></div>`;
+<div class="desk tab-wrap"><table><thead><tr><th>Colaborador</th><th>Unidade-base</th><th class="r">Meta da loja</th><th class="r">Vendido</th><th class="r">Liquidado</th><th class="r">Percentual</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div></div>`;
 }
 
 /* ---------------- Modelo de e-mail com a cara do sistema (HTML compatível com Gmail/Outlook) ---------------- */
@@ -344,11 +365,11 @@ function emailComissao(x, m) {
   const { p, l, g } = x; const prazo = m.prazo || quintoDiaUtil(S.mes); const linhas = [];
   if (l) { const pc = pctN(l.vendido, l.meta);
     linhas.push(`Meta do mês: ${l.meta != null ? brl(l.meta) : '—'}`, `Total vendido: ${brl(l.vendido)}${pc != null ? ` (${Math.round(pc)}% da meta)` : ''}`, `Comissão de vendas: ${l.comissao != null ? brl(l.comissao) : 'ainda não lançada'}`); }
-  if (g) linhas.push(`Comissão geral (${pctTxt(g.pct)}% sobre ${curtoUnid(g.base)}): ${brl(g.valor)}${g.bateu ? '' : ' — a unidade não bateu a meta da loja neste mês'}`);
+  if (g) linhas.push(`Comissão geral (${pctTxt(g.pct)}% sobre o liquidado de ${curtoUnid(g.base)}): ${brl(g.valor)}${g.bateu ? '' : ' — a unidade não bateu a meta da loja neste mês'}`);
   if (l && g) linhas.push(`Total a receber: ${brl(x.total)}`);
   const aviso = m.status === 'fechado' ? `Pagamento até ${dataBR(prazo)}.` : 'Atenção: o mês ainda está em conferência e os valores podem mudar até o fechamento.';
   const lin = []; if (l) { lin.push(['Meta do mês', l.meta != null ? brl(l.meta) : '—'], ['Total vendido', brl(l.vendido)], ['Comissão de vendas', l.comissao != null ? brl(l.comissao) : 'ainda não lançada', '#0E6B34']); }
-  if (g) lin.push([`Comissão geral (${pctTxt(g.pct)}% sobre ${curtoUnid(g.base)})`, brl(g.valor), '#0E6B34']);
+  if (g) lin.push([`Comissão geral (${pctTxt(g.pct)}% sobre o liquidado de ${curtoUnid(g.base)})`, brl(g.valor), '#0E6B34']);
   const html = emailHTML({ titulo: `Sua comissão de ${mesLabel(S.mes)}`, saudacao: `Olá, ${p.nome.split(' ')[0]}!`, linhas: lin, barra: l ? pctN(l.vendido, l.meta) : null,
     destaque: { ok: m.status === 'fechado', texto: (l && g ? `Total a receber: ${brl(x.total)} · ` : '') + aviso }, paragrafos: g && !g.bateu ? ['A unidade não bateu a meta da loja neste mês, por isso a comissão geral ficou zerada.'] : [] });
   return { html, to: p.email, su: `Sua comissão de ${mesLabel(S.mes)}${m.versao > 1 && m.status === 'fechado' ? ' (versão corrigida)' : ''} · Rede do Campo`,
@@ -582,7 +603,7 @@ async function vMeu(alvo) {
     html += l && l.vendido != null ? `<div class="hero"><small>Vendido no mês</small><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px"><span class="big">${brl(l.vendido)}</span><span style="color:#CFE3CF">de ${l.meta != null ? brl(l.meta) : '—'}</span></div><div class="barra"><i style="width:${Math.min(100, p || 0)}%"></i></div>
 <div style="display:flex;justify-content:space-between;margin-top:8px;color:#CFE3CF;font-size:14px"><span>${p != null && p >= 100 ? 'Meta batida!' : p != null ? 'Faltam ' + brl(Math.max(0, l.meta - l.vendido)) : ''}</span><b style="color:var(--sol)">${p != null ? Math.round(p) + '%' : ''}</b></div></div>`
       : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ${mesOculto ? 'ainda estão em conferência e serão liberados em breve' : 'ainda não foram lançados'}.</div>`;
-    html += `<div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Minha comissão</div><div class="val" style="color:var(--g700)">${l && l.comissao != null ? brl(l.comissao) : '—'}</div><small>${fechado ? 'Mês fechado · pagamento até ' + dataBR(m.prazo || quintoDiaUtil(S.mes)) : 'Em conferência: pode mudar até o fechamento'}</small></div>
+    html += `<div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Minha comissão</div><div class="val" style="color:var(--g700)">${l && l.comissao != null ? brl(l.comissao) : '—'}</div><small>${l && l.liquidado != null ? 'Sobre ' + brl(l.liquidado) + ' recebidos no mês · ' : ''}${fechado ? 'Mês fechado · pagamento até ' + dataBR(m.prazo || quintoDiaUtil(S.mes)) : 'Em conferência: pode mudar até o fechamento'}</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Média dos últimos meses</div><div class="val">${med ? brl(med.media) : '—'}</div><small>${med ? (med.meses < 3 ? (med.meses === 1 ? 'com 1 mês de histórico' : 'com ' + med.meses + ' meses de histórico') : 'últimos 3 meses') : 'ainda sem histórico'}</small></div></div>`;
     const rows = hist.map((x) => `<tr><td><b>${mesCurto(x.mes)}</b></td><td class="r">${x.meta != null ? brl(x.meta) : '—'}</td><td class="r">${x.vendido != null ? brl(x.vendido) : '—'}</td><td class="c">${chipPct(pctN(x.vendido, x.meta))}</td><td class="r verde">${x.comissao != null ? brl(x.comissao) : '—'}</td></tr>`).join('');
     const mrows = hist.map((x) => `<div class="lin"><div class="t"><b>${mesCurto(x.mes)}</b><small>Vendido ${x.vendido != null ? brl(x.vendido) : '—'}</small></div><div class="v"><b>${x.comissao != null ? brl(x.comissao) : '—'}</b>${chipPct(pctN(x.vendido, x.meta))}</div></div>`).join('');
@@ -591,7 +612,7 @@ async function vMeu(alvo) {
   if (Number(me.pct_geral) > 0) {
     const g = geral.find((x) => x.pessoa === me.id);
     html += `<div class="card pad" style="margin-top:16px"><h2 style="font-size:23px">Comissão geral · ${curtoUnid(me.base_geral)}</h2>${g ? `<p style="margin:8px 0;color:var(--suave)">Vendido na unidade: <b style="color:var(--madeira)">${brl(g.vendido_base)}</b> de ${g.meta_loja != null ? brl(g.meta_loja) : 'meta não definida'} ${g.meta_loja ? chipPct(pctN(g.vendido_base, g.meta_loja)) : ''}</p>
-<div style="font-family:'Barlow Condensed';font-size:36px;font-weight:700;color:${Number(g.valor) ? 'var(--g700)' : 'var(--alerta-fg)'}">${brl(g.valor)}</div><small style="color:var(--suave)">${g.bateu ? String(g.pct).replace('.', ',') + '% sobre o vendido da unidade' : 'A unidade não bateu a meta da loja neste mês'} · ${fechado ? 'mês fechado' : 'em conferência'}</small>` : '<p class="vazio">Ainda não calculada para este mês.</p>'}</div>`;
+<div style="font-family:'Barlow Condensed';font-size:36px;font-weight:700;color:${Number(g.valor) ? 'var(--g700)' : 'var(--alerta-fg)'}">${brl(g.valor)}</div><small style="color:var(--suave)">${g.bateu ? (g.liquidado_base != null ? String(g.pct).replace('.', ',') + '% sobre o liquidado da unidade (' + brl(g.liquidado_base) + ' recebidos)' : 'Aguardando os liquidados do mês') : 'A unidade não bateu a meta da loja neste mês'} · ${fechado ? 'mês fechado' : 'em conferência'}</small>` : '<p class="vazio">Ainda não calculada para este mês.</p>'}</div>`;
   }
   shell(vendo ? 'ver' : 'meu', html); ligaMes(); fa.ligar();
 }
@@ -724,12 +745,14 @@ async function lerXlsx(file) {
 }
 /* Relatório do Órix ("Cálculo e Apuração de Comissões" → "Gerar Planilha"): uma linha por item.
    Junta os itens em notas (por vendedor) e calcula os totais. Devolução = operação de entrada / valor negativo. */
-function lerOrix(linhas) {
+function lerOrix(linhas, liq = false) {
   const iH = linhas.findIndex((l) => Object.values(l).includes('Nota') && Object.values(l).includes('Vendedor /RTV'));
   if (iH < 0) throw new Error('Não reconheci o relatório do Órix. Use "Cálculo e Apuração de Comissões" → "Gerar Planilha".');
   const H = {}; for (const [col, nome] of Object.entries(linhas[iH])) if (!(nome in H)) H[nome] = col; // 1ª coluna com o nome (comissão do vendedor)
   const precisa = ['Nota', 'Data', 'Cliente', 'Total Item', 'Vendedor /RTV', 'Nome Vendedor /RTV', 'Vlr.Comissão', 'Operação', 'Data Inicial', 'Data Final'];
   const falta = precisa.filter((h) => !H[h]); if (falta.length) throw new Error('Faltam colunas no relatório: ' + falta.join(', '));
+  const COL_REC = 'Vlr.Recebido Item no Período';
+  if (liq && !H[COL_REC]) throw new Error('Este não parece o relatório de LIQUIDADOS (falta a coluna "' + COL_REC + '"). Gere o relatório filtrando pela liquidação, ou escolha "Faturamento".');
   const g = (l, h) => (H[h] ? l[H[h]] : undefined); const num = (v) => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
   const data = (v) => { if (v == null || v === '') return null; const s = String(v).trim(); let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${m[3]}-${m[2]}-${m[1]}`;
     if (/^\d+(\.\d+)?$/.test(s)) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 86400000); return d.toISOString().slice(0, 10); } m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : null; };
@@ -740,7 +763,7 @@ function lerOrix(linhas) {
   if (ini.slice(0, 7) !== fim.slice(0, 7)) throw new Error(`O período do relatório (${dataBR(ini)} a ${dataBR(fim)}) pega mais de um mês. Gere um relatório de um mês só.`);
   const notas = {}, vend = {};
   for (const l of itens) {
-    const cod = String(g(l, 'Vendedor /RTV')).trim(), valor = num(g(l, 'Total Item')), dev = /^E/i.test(String(g(l, 'Operação') || '')) || valor < 0;
+    const cod = String(g(l, 'Vendedor /RTV')).trim(), valor = num(g(l, liq ? COL_REC : 'Total Item')), dev = /^E/i.test(String(g(l, 'Operação') || '')) || valor < 0;
     const k = [cod, g(l, 'Esp.') || '', g(l, 'Ser.') || '', g(l, 'Nota'), dev ? 'D' : 'V'].join('|');
     const n = notas[k] || (notas[k] = { codigo: cod, especie: g(l, 'Esp.') || null, serie: g(l, 'Ser.') || null, nota: String(g(l, 'Nota')).trim(), data: data(g(l, 'Data')), vencimento: data(g(l, 'Vencimento')), cliente: String(g(l, 'Cliente') || '').trim() || null, valor: 0, devolucao: dev, comissao: 0, itens: 0 });
     n.valor += dev ? -Math.abs(valor) : valor; n.comissao += num(g(l, 'Vlr.Comissão')); n.itens++;
@@ -767,15 +790,18 @@ async function vImportar() {
   shell('vendas', `${topo('Importar do Órix', 'Relatório de cada loja: "Cálculo e Apuração de Comissões" → "Gerar Planilha"', `<a class="btn sec" href="#/vendas">${ic('back', 16)} Voltar para Vendas</a>`, false)}
 <div class="card pad" style="display:flex;flex-direction:column;gap:14px;margin-bottom:16px">
 <div class="aviso" style="margin:0">${ic('info')}<div>A planilha é lida aqui no seu computador. Para o sistema vão só as notas resumidas (número, data, cliente, valor e comissão de cada nota). Importar de novo a mesma loja e mês <b>substitui</b> a importação anterior.</div></div>
+<label class="campo">Que relatório é este?<select class="inp" id="im-tipo"><option value="faturado" ${S._imT !== 'liquidado' ? 'selected' : ''}>Faturamento: tudo o que foi vendido no mês (metas e ranking)</option><option value="liquidado" ${S._imT === 'liquidado' ? 'selected' : ''}>Liquidados: o que foi recebido no mês (base da comissão)</option></select></label>
 <label class="campo">De qual loja é este relatório?<select class="inp" id="im-unid"><option value="">Escolha…</option>${S.unidades.map((u) => `<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select></label>
 <label class="campo">Arquivo do Órix (.xlsx)<input class="inp" type="file" id="im-arq" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="padding-top:10px"></label>
 <p id="im-msg" style="margin:0;color:var(--alerta-fg);font-size:14px"></p></div><div id="im-res"></div>`);
   const msg = document.getElementById('im-msg'), res = document.getElementById('im-res');
+  document.getElementById('im-tipo').onchange = (e) => { S._imT = e.target.value; const f = document.getElementById('im-arq'); if (f.files[0]) f.onchange({ target: f }); };
   document.getElementById('im-arq').onchange = async (e) => {
     const file = e.target.files[0]; res.innerHTML = ''; msg.textContent = ''; if (!file) return;
     msg.style.color = 'var(--suave)'; msg.textContent = 'Lendo a planilha…';
-    let R; try { R = lerOrix(await lerXlsx(file)); } catch (err) { msg.style.color = 'var(--alerta-fg)'; msg.textContent = err.message || String(err); return; }
-    const [vinc, mm, imps] = await Promise.all([q(sb.from('orix_vendedores').select('*')), D.mes(R.mes), q(sb.from('importacoes').select('*').eq('mes', R.mes).order('em', { ascending: false }))]);
+    const tipo = document.getElementById('im-tipo').value, LQ = tipo === 'liquidado'; S._imT = tipo;
+    let R; try { R = lerOrix(await lerXlsx(file), LQ); } catch (err) { msg.style.color = 'var(--alerta-fg)'; msg.textContent = err.message || String(err); return; }
+    const [vinc, mm, imps] = await Promise.all([q(sb.from('orix_vendedores').select('*')), D.mes(R.mes), q(sb.from('importacoes').select('*').eq('mes', R.mes).eq('tipo', tipo).order('em', { ascending: false }))]);
     const V = {}; vinc.forEach((v) => (V[v.codigo] = v));
     msg.style.color = 'var(--suave)'; msg.textContent = `${file.name} · ${R.periodo} · ${R.notas.length} notas`;
     const temCom = R.vendedores.some((v) => Math.abs(v.comissao) > 0.004);
@@ -784,14 +810,14 @@ async function vImportar() {
     const linhas = R.vendedores.map((v) => `<tr><td><b>${esc(v.nome)}</b><br><small style="color:var(--suave)">código ${esc(v.codigo)}${V[v.codigo] ? ' · já vinculado' : ' · <b style="color:var(--alerta-fg)">confira</b>'}</small></td><td class="r">${v.notas}</td><td class="r">${brl(v.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${v.devol ? brl(v.devol) : '—'}</td><td class="r"><b>${brl(v.liquido)}</b></td><td class="r">${temCom ? brl(v.comissao) : '—'}</td><td style="min-width:220px"><select class="inp" data-cod="${esc(v.codigo)}" aria-label="Quem é ${esc(v.nome)} no sistema">${opcoes(v.codigo, v.nome)}</select></td></tr>`).join('');
     const unidSel = () => document.getElementById('im-unid').value;
     res.innerHTML = `${mm.status === 'fechado' ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(R.mes)} está fechado no sistema.</b> Para importar, reabra o mês em Relatórios e fechamento.</div></div>` : ''}
-${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>Já importado em ${mesLabel(R.mes)}: ${imps.map((i) => `${curtoUnid(i.unidade)} em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} (${esc(i.periodo || '')})`).join(' · ')}. Importar a mesma loja de novo substitui a anterior.</div></div>` : ''}
+${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>${LQ ? 'Liquidados já importados' : 'Faturamento já importado'} em ${mesLabel(R.mes)}: ${imps.map((i) => `${curtoUnid(i.unidade)} em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} (${esc(i.periodo || '')})`).join(' · ')}. Importar a mesma loja de novo substitui a anterior.</div></div>` : ''}
 <div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('cal')}</span>Mês</div><div class="val" style="font-size:26px">${mesLabel(R.mes)}</div><small>${esc(R.periodo)}</small></div>
-<div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Total da loja</div><div class="val">${brl(R.total)}</div><small>vendas − devoluções, ${R.notas.length} notas</small></div>
-<div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Comissão</div><div class="val">${temCom ? brl(R.vendedores.reduce((a, v) => a + v.comissao, 0)) : 'zerada'}</div><small>${temCom ? 'será preenchida nos lançamentos' : 'o Órix só calcula depois de fechar o mês lá; a comissão lançada não muda'}</small></div></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>${LQ ? 'Recebido pela loja' : 'Total da loja'}</div><div class="val">${brl(R.total)}</div><small>${LQ ? 'liquidado no período' : 'vendas − devoluções'}, ${R.notas.length} notas</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Comissão</div><div class="val">${temCom ? brl(R.vendedores.reduce((a, v) => a + v.comissao, 0)) : 'zerada'}</div><small>${LQ ? 'sobre o liquidado: substitui a comissão lançada de cada vendedor' : 'informativo: a comissão é calculada só sobre os liquidados'}</small></div></div>
 <div class="card" style="margin-bottom:16px"><div class="pad"><h2 style="font-size:23px">Quem é quem</h2><small style="color:var(--suave)">Confira a pessoa de cada código do Órix. Fica salvo para as próximas importações.</small></div>
-<div class="tab-wrap"><table><thead><tr><th>Vendedor no Órix</th><th class="r">Notas</th><th class="r">Vendas</th><th class="r">Devoluções</th><th class="r">Vendido</th><th class="r">Comissão</th><th>No sistema</th></tr></thead><tbody>${linhas}</tbody>
+<div class="tab-wrap"><table><thead><tr><th>Vendedor no Órix</th><th class="r">Notas</th><th class="r">Vendas</th><th class="r">Devoluções</th><th class="r">${LQ ? 'Recebido' : 'Vendido'}</th><th class="r">Comissão</th><th>No sistema</th></tr></thead><tbody>${linhas}</tbody>
 <tfoot><tr><td>Total</td><td class="r">${R.vendedores.reduce((a, v) => a + v.notas, 0)}</td><td class="r">${brl(R.vendedores.reduce((a, v) => a + v.vendas, 0))}</td><td class="r">${brl(R.vendedores.reduce((a, v) => a + v.devol, 0))}</td><td class="r">${brl(R.total)}</td><td></td><td></td></tr></tfoot></table></div></div>
-<div class="acoes" style="justify-content:flex-end"><button class="btn" id="im-ok" ${mm.status === 'fechado' ? 'disabled' : ''}>${ic('check', 18)} Importar e atualizar o vendido</button></div>`;
+<div class="acoes" style="justify-content:flex-end"><button class="btn" id="im-ok" ${mm.status === 'fechado' ? 'disabled' : ''}>${ic('check', 18)} ${LQ ? 'Importar liquidados e atualizar a comissão' : 'Importar e atualizar o vendido'}</button></div>`;
     document.getElementById('im-ok').onclick = async (ev) => {
       const u = unidSel(); if (!u) { toast('Escolha de qual loja é o relatório.'); document.getElementById('im-unid').focus(); return; }
       const sels = Array.from(res.querySelectorAll('[data-cod]')); const semEsc = sels.filter((s) => !s.value);
@@ -799,15 +825,15 @@ ${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>Já importado em $
       const P = {}; ps.forEach((p) => (P[p.id] = p));
       const doutra = sels.filter((s) => P[s.value] && P[s.value].unidade && P[s.value].unidade !== u).map((s) => P[s.value]);
       const outraImportada = imps.some((i) => i.unidade !== u);
-      if (!confirm(`Importar ${R.notas.length} notas de ${curtoUnid(u)} em ${mesLabel(R.mes)}?\n\nTotal da loja: ${brl(R.total)}\nO vendido de cada vendedor será atualizado.${doutra.length && !outraImportada ? `\n\nAtenção: ${doutra.map((p) => p.nome).join(', ')} também ${doutra.length > 1 ? 'são' : 'é'} da outra loja. Até importar o relatório da outra loja, o vendido ${doutra.length > 1 ? 'deles' : 'dele'} fica só com o que vendeu aqui.` : ''}`)) return;
+      if (!confirm(`Importar ${R.notas.length} notas ${LQ ? 'LIQUIDADAS ' : ''}de ${curtoUnid(u)} em ${mesLabel(R.mes)}?\n\n${LQ ? 'Recebido pela loja' : 'Total da loja'}: ${brl(R.total)}\n${LQ ? 'O liquidado e a comissão de cada vendedor serão atualizados.' : 'O vendido de cada vendedor será atualizado.'}${doutra.length && !outraImportada ? `\n\nAtenção: ${doutra.map((p) => p.nome).join(', ')} também ${doutra.length > 1 ? 'são' : 'é'} da outra loja. Até importar o relatório da outra loja, ${LQ ? 'a comissão' : 'o vendido'} ${doutra.length > 1 ? 'deles' : 'dele'} fica só com o que vendeu aqui.` : ''}`)) return;
       const bt = ev.currentTarget; bt.disabled = true; bt.textContent = 'Importando…';
       try {
         const vincs = R.vendedores.map((v) => { const s = res.querySelector(`[data-cod="${CSS.escape(v.codigo)}"]`).value;
           return { codigo: v.codigo, nome: v.nome, tipo: s === 'loja' || s === 'ignorar' ? s : 'pessoa', pessoa: s === 'loja' || s === 'ignorar' ? null : s }; });
         await q(sb.from('orix_vendedores').upsert(vincs, { onConflict: 'codigo' }));
-        const n = await q(sb.rpc('importar_vendas', { p_unidade: u, p_mes: R.mes, p_arquivo: file.name, p_periodo: R.periodo, p_notas: R.notas }));
-        toast(`${n} notas importadas. Vendido atualizado.`, 4000); setMes(R.mes); location.hash = '#/vendas';
-      } catch (err) { bt.disabled = false; bt.innerHTML = `${ic('check', 18)} Importar e atualizar o vendido`;
+        const n = await q(sb.rpc(LQ ? 'importar_liquidados' : 'importar_vendas', { p_unidade: u, p_mes: R.mes, p_arquivo: file.name, p_periodo: R.periodo, p_notas: R.notas }));
+        toast(`${n} notas importadas. ${LQ ? 'Liquidado e comissão atualizados.' : 'Vendido atualizado.'}`, 4000); S._vt = tipo; setMes(R.mes); location.hash = '#/vendas';
+      } catch (err) { bt.disabled = false; bt.innerHTML = `${ic('check', 18)} ${LQ ? 'Importar liquidados e atualizar a comissão' : 'Importar e atualizar o vendido'}`;
         const m = String(err.message || ''); toast(/MES_FECHADO/.test(m) ? 'O mês está fechado. Reabra para importar.' : /VENDEDOR_SEM_VINCULO/.test(m) ? 'Há vendedor sem vínculo.' : 'Erro: ' + m, 6000); }
     };
   };
@@ -816,7 +842,8 @@ ${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>Já importado em $
 /* ---------------- Aba Vendas (só admin): notas importadas, com filtros ---------------- */
 async function vVendas() {
   await D.unidades();
-  const [res, imps, ps] = await Promise.all([q(sb.rpc('vendas_resumo', { p_mes: S.mes })), q(sb.from('importacoes').select('*').eq('mes', S.mes).order('em', { ascending: false })), D.pessoas()]);
+  const vt = S._vt === 'liquidado' ? 'liquidado' : 'faturado', LQ = vt === 'liquidado';
+  const [res, imps, ps] = await Promise.all([q(sb.rpc('vendas_resumo', { p_mes: S.mes, p_tipo: vt })), q(sb.from('importacoes').select('*').eq('mes', S.mes).eq('tipo', vt).order('em', { ascending: false })), D.pessoas()]);
   const P = {}; ps.forEach((p) => (P[p.id] = p));
   const fu = S._vu || '', fc = S._vc || '';
   const nomeV = (r) => (r.tipo === 'pessoa' && P[r.pessoa] ? P[r.pessoa].nome : r.nome);
@@ -826,22 +853,23 @@ async function vVendas() {
   const ultima = (u) => imps.find((i) => i.unidade === u);
   const codigos = [...new Map(res.map((r) => [r.codigo, nomeV(r)])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   let notas = [];
-  if (fc) { for (let de = 0; ; de += 1000) { let qq = sb.from('vendas_notas').select('*').eq('mes', S.mes).eq('codigo', fc).order('data').order('nota').range(de, de + 999); if (fu) qq = qq.eq('unidade', fu);
+  if (fc) { for (let de = 0; ; de += 1000) { let qq = sb.from('vendas_notas').select('*').eq('mes', S.mes).eq('tipo', vt).eq('codigo', fc).order('data').order('nota').range(de, de + 999); if (fu) qq = qq.eq('unidade', fu);
       const pg = await q(qq); notas = notas.concat(pg); if (pg.length < 1000) break; } }
   const rows = lin.map((r) => `<tr data-vc="${esc(r.codigo)}" style="cursor:pointer"><td><b>${esc(nomeV(r))}</b>${chipT(r)}<br><small style="color:var(--suave)">${esc(r.codigo)} · ${esc(r.nome)}</small></td><td>${curtoUnid(r.unidade)}</td><td class="r">${r.notas}</td><td class="r">${brl(r.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${Number(r.devolucoes) ? brl(r.devolucoes) : '—'}</td><td class="r"><b>${brl(r.liquido)}</b></td><td class="r verde">${Number(r.comissao) ? brl(r.comissao) : '—'}</td></tr>`).join('');
   const mrows = lin.map((r) => `<a class="lin" data-vc="${esc(r.codigo)}" href="#/vendas" style="text-decoration:none"><div class="t"><b>${esc(nomeV(r))}</b><small>${curtoUnid(r.unidade)} · ${r.notas} notas${Number(r.devolucoes) ? ' · devol. ' + brl(r.devolucoes) : ''}</small></div><div class="v"><b>${brl(r.liquido)}</b><small>${Number(r.comissao) ? 'com. ' + brl(r.comissao) : ''}</small></div></a>`).join('');
   const nrows = notas.map((n) => `<tr><td>${dataBR(n.data)}</td><td>${esc([n.especie, n.serie].filter(Boolean).join(' '))} ${esc(n.nota)}${n.devolucao ? ' <span class="chip al">devolução</span>' : ''}</td><td style="white-space:normal;min-width:180px">${esc(n.cliente || '')}</td><td>${dataBR(n.vencimento)}</td>${fu ? '' : `<td>${curtoUnid(n.unidade)}</td>`}<td class="r" style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</td><td class="r">${Number(n.comissao) ? brl(n.comissao) : '—'}</td></tr>`).join('');
   const nmrows = notas.map((n) => `<div class="lin"><div class="t"><b>${esc(n.cliente || '—')}</b><small>${dataBR(n.data)} · nota ${esc(n.nota)}${n.devolucao ? ' · devolução' : ''}</small></div><div class="v"><b style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</b></div></div>`).join('');
   shell('vendas', `${topo('Vendas', 'Notas importadas do Órix. Só você vê esta tela.', `<a class="btn" href="#/importar">${ic('plus', 18)} Importar do Órix</a>`)}
-<div class="grid">${S.unidades.map((u) => { const i = ultima(u.id); return `<div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>${esc(u.nome)}</div><div class="val">${i ? brl(i.total) : '—'}</div><small>${i ? `importado em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(i.periodo || '')}` : 'ainda não importado neste mês'}</small></div>`; }).join('')}</div>
+<div class="abas" role="tablist"><button role="tab" data-vt="faturado" class="${LQ ? '' : 'on'}">Faturamento (vendido)</button><button role="tab" data-vt="liquidado" class="${LQ ? 'on' : ''}">Liquidados (recebido · base da comissão)</button></div>
+<div class="grid">${S.unidades.map((u) => { const i = ultima(u.id); return `<div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>${esc(u.nome)}</div><div class="val">${i ? brl(i.total) : '—'}</div><small>${i ? `importado em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(i.periodo || '')}` : (LQ ? 'liquidados ainda não importados neste mês' : 'ainda não importado neste mês')}</small></div>`; }).join('')}</div>
 <div class="card pad" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
 <label class="campo" style="flex:1 1 180px">Loja<select class="inp" id="v-u"><option value="">Todas</option>${S.unidades.map((u) => `<option value="${u.id}" ${fu === u.id ? 'selected' : ''}>${curtoUnid(u.id)}</option>`).join('')}</select></label>
 <label class="campo" style="flex:2 1 240px">Vendedor<select class="inp" id="v-c"><option value="">Todos</option>${codigos.map(([c, n]) => `<option value="${esc(c)}" ${fc === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
 ${fu || fc ? '<button class="btn sec" id="v-limpa">Limpar filtros</button>' : ''}</div>
 ${res.length ? `<div class="card" style="margin-bottom:16px"><div class="pad"><h2 style="font-size:23px">Por vendedor</h2><small style="color:var(--suave)">Clique num vendedor para ver as notas.</small></div>
-<div class="desk tab-wrap"><table><thead><tr><th>Vendedor</th><th>Loja</th><th class="r">Notas</th><th class="r">Vendas</th><th class="r">Devoluções</th><th class="r">Vendido</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody>
+<div class="desk tab-wrap"><table><thead><tr><th>Vendedor</th><th>Loja</th><th class="r">Notas</th><th class="r">Vendas</th><th class="r">Devoluções</th><th class="r">${LQ ? 'Recebido' : 'Vendido'}</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody>
 <tfoot><tr><td>Total</td><td></td><td class="r">${T.n}</td><td class="r">${brl(T.v)}</td><td class="r">${brl(T.d)}</td><td class="r">${brl(T.l)}</td><td class="r">${brl(T.c)}</td></tr></tfoot></table></div>
-<div class="mob">${mrows}<div class="lin" style="background:#F3F7EF;font-weight:700;color:var(--g900)"><div class="t">Total · ${T.n} notas</div><div class="v">${brl(T.l)}</div></div></div></div>` : `<div class="card vazio">Nada importado em ${mesLabel(S.mes)}. Clique em <b>Importar do Órix</b>.</div>`}
+<div class="mob">${mrows}<div class="lin" style="background:#F3F7EF;font-weight:700;color:var(--g900)"><div class="t">Total · ${T.n} notas</div><div class="v">${brl(T.l)}</div></div></div></div>` : `<div class="card vazio">${LQ ? 'Nenhum liquidado importado' : 'Nada importado'} em ${mesLabel(S.mes)}. Clique em <b>Importar do Órix</b>.</div>`}
 ${fc ? `<div class="card"><div class="pad"><h2 style="font-size:23px">Notas · ${esc((codigos.find((x) => x[0] === fc) || [0, fc])[1])}</h2><small style="color:var(--suave)">${notas.length} notas</small></div>
 <div class="desk tab-wrap"><table><thead><tr><th>Data</th><th>Nota</th><th>Cliente</th><th>Vencimento</th>${fu ? '' : '<th>Loja</th>'}<th class="r">Valor</th><th class="r">Comissão</th></tr></thead><tbody>${nrows}</tbody></table></div><div class="mob">${nmrows}</div></div>` : ''}`);
   ligaMes();
@@ -849,6 +877,7 @@ ${fc ? `<div class="card"><div class="pad"><h2 style="font-size:23px">Notas · $
   document.getElementById('v-c').onchange = (e) => { S._vc = e.target.value; render(); };
   const lp = document.getElementById('v-limpa'); if (lp) lp.onclick = () => { S._vu = ''; S._vc = ''; render(); };
   $app.querySelectorAll('[data-vc]').forEach((el) => (el.onclick = (e) => { e.preventDefault(); S._vc = el.dataset.vc; render(); }));
+  $app.querySelectorAll('[data-vt]').forEach((b) => (b.onclick = () => { S._vt = b.dataset.vt; S._vc = ''; render(); }));
 }
 
 /* ---------------- Tabela de comissão (só admin): revisar e planejar as faixas do Órix ---------------- */
