@@ -1457,16 +1457,21 @@ async function vBackup() {
    Quando houver o relatório de formas de pagamento, as formas entram aqui como novas séries. */
 const FX_PRAZO = [['vista', 'À vista', '#2a78d6'], ['p30', 'Até 30 dias', '#eb6834'], ['p60', '31 a 60 dias', '#1baf7a'], ['p99', 'Mais de 60 dias', '#eda100']];
 const faixaPrazo = (n) => { if (!n.data || !n.vencimento) return 'vista'; const d = Math.round((Date.parse(n.vencimento) - Date.parse(n.data)) / 86400000); return d <= 0 ? 'vista' : d <= 30 ? 'p30' : d <= 60 ? 'p60' : 'p99'; };
-function barrasEmpilhadas(linhas, { alt = 220, rot, series = FX_PRAZO }) { // linhas: [{rotulo, valores:{k:v}, total}]
-  const W = 760, H = alt, pe = 44, pb = 26, pt = 8, max = Math.max(1, ...linhas.map((l) => l.total));
-  const bw = Math.max(4, Math.min(28, (W - pe - 8) / Math.max(1, linhas.length) - 4)), passo = (W - pe - 8) / Math.max(1, linhas.length);
+function barrasEmpilhadas(linhas, { alt = 240, rot, series = FX_PRAZO }) { // linhas: [{rotulo, data, valores:{k:v}, total}]
+  const max = Math.max(1, ...linhas.map((l) => l.total));
+  if (linhas.length <= 10) { // poucos dias: uma linha por dia (mais fácil de ler que colunas soltas)
+    const sem = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+    return linhas.map((l) => `<div class="bv" data-tip="${esc(rot(l))}"><div class="bv-n">${l.data ? dataBR(l.data).slice(0, 5) + ' <small style="color:var(--suave);font-weight:400">' + sem[new Date(l.data + 'T12:00:00').getDay()] + '</small>' : esc(l.rotulo)}</div><div class="bv-b"><div style="width:${Math.max(1, (l.total / max) * 100)}%;display:flex;gap:2px">${series.map(([k, , cor]) => ((l.valores[k] || 0) > 0 ? `<i style="flex:${l.valores[k]};background:${cor}"></i>` : '')).join('')}</div></div><div class="bv-v">${brl(l.total)}</div></div>`).join('');
+  }
+  const W = 760, H = alt, pe = 52, pb = 28, pt = 8;
+  const bw = Math.max(6, Math.min(40, (W - pe - 8) / Math.max(1, linhas.length) - 6)), passo = (W - pe - 8) / Math.max(1, linhas.length);
   const y = (v) => pt + (H - pt - pb) * (1 - v / max);
   const ticks = [0, 0.5, 1].map((f) => max * f);
-  const grade = ticks.map((t) => `<line x1="${pe}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="#E7E2D6" stroke-width="1"/><text x="${pe - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#8A8176">${t >= 1000 ? Math.round(t / 1000) + ' mil' : Math.round(t)}</text>`).join('');
+  const grade = ticks.map((t) => `<line x1="${pe}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="#E7E2D6" stroke-width="1"/><text x="${pe - 8}" y="${y(t) + 4}" text-anchor="end" font-size="13" fill="#6B6358">${t >= 1000 ? Math.round(t / 1000) + ' mil' : Math.round(t)}</text>`).join('');
   const barras = linhas.map((l, i) => { const x = pe + i * passo + (passo - bw) / 2; let acc = 0;
     const segs = series.map(([k, , cor]) => { const v = Math.max(0, l.valores[k] || 0); if (!v) return ''; const y1 = y(acc + v), y0 = y(acc); acc += v;
       return `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - 2)}" rx="2" fill="${cor}"/>`; }).join('');
-    return `<g class="gb" data-tip="${esc(rot(l))}"><rect x="${pe + i * passo}" y="${pt}" width="${passo}" height="${H - pt - pb}" fill="transparent"/>${segs}${linhas.length <= 31 && (linhas.length <= 12 || i % 2 === 0) ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#8A8176">${esc(l.rotulo)}</text>` : ''}</g>`; }).join('');
+    return `<g class="gb" data-tip="${esc(rot(l))}"><rect x="${pe + i * passo}" y="${pt}" width="${passo}" height="${H - pt - pb}" fill="transparent"/>${segs}${linhas.length <= 31 && (linhas.length <= 12 || i % 2 === 0) ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="13" fill="#6B6358">${esc(l.rotulo)}</text>` : ''}</g>`; }).join('');
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gráfico de barras empilhadas" style="display:block">${grade}${barras}</svg>`;
 }
 async function vFormas() {

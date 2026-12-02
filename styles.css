@@ -297,3 +297,6 @@ tr[data-vg]:hover td{background:#F3F7EF}
 @media (max-width:700px){.bv{grid-template-columns:100px 1fr 96px}}
 .fp-cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .fp-cards .val{font-size:24px}
+.bv-b{height:18px}
+.bv-b i{height:18px}
+.leg{font-size:14px}
