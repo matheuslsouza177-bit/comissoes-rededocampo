@@ -325,3 +325,7 @@ tr[data-vg]:hover td{background:#F3F7EF}
 .mm-m{font-size:13px;color:var(--suave);text-transform:capitalize}
 .mm-b b{text-align:right;font-size:14px;color:var(--madeira)}
 @media (max-width:700px){.mm-f{grid-template-columns:1fr}.mm-b{grid-template-columns:60px 1fr 100px}}
+.dd-det summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px}
+.dd-det summary::before{content:'▸';color:var(--g700);font-size:18px}
+.dd-det[open] summary::before{content:'▾'}
+.dd-det summary::-webkit-details-marker{display:none}
