@@ -928,6 +928,7 @@ const carregaScript = (src) => new Promise((ok, falha) => { if (document.querySe
   const s = document.createElement('script'); s.src = src; s.onload = () => ok(); s.onerror = () => falha(new Error('sem internet para baixar o gerador de Excel')); document.head.appendChild(s); });
 /* ---------------- Aba Vendas (só admin): notas importadas, com filtros ---------------- */
 async function vVendas() {
+  if (S._vt === 'pagto') return vFormas();
   await D.unidades();
   const vt = S._vt === 'liquidado' ? 'liquidado' : 'faturado', LQ = vt === 'liquidado';
   const [res, imps, ps] = await Promise.all([q(sb.rpc('vendas_resumo', { p_mes: S.mes, p_tipo: vt })), q(sb.from('importacoes').select('*').eq('mes', S.mes).eq('tipo', vt).order('em', { ascending: false })), D.pessoas()]);
@@ -977,7 +978,7 @@ ${acima.n || semR.n ? `<div class="aviso amarelo" style="margin:10px 0 0">${ic('
   const nrows = notas.map((n, i) => `<tr><td>${dataBR(n.data)}</td><td>${esc([n.especie, n.serie].filter(Boolean).join(' '))} ${esc(n.nota)}${n.devolucao ? ' <span class="chip al">devolução</span>' : ''}</td><td style="white-space:normal;min-width:180px">${esc(n.cliente || '')}</td><td>${dataBR(n.vencimento)}</td>${fu ? '' : `<td>${curtoUnid(n.unidade)}</td>`}<td class="r" style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</td>${LQ ? `<td class="r">${fg && n._it ? brl(n._it.reduce((a, x) => a + x.c, 0)) : Number(n.comissao) ? brl(n.comissao) : '—'}</td>` : ''}${n._it ? `<td><button class="btn sec" style="min-height:32px;padding:4px 10px" data-itn="${i}">${n._it.length} itens ▾</button></td>` : ''}</tr>${n._it ? `<tr id="itn-${i}" hidden><td colspan="${fu ? 7 : 8}" style="background:#FAF8F2">${itensNota(n)}</td></tr>` : ''}`).join('');
   const nmrows = notas.map((n) => `<div class="lin"><div class="t"><b>${esc(n.cliente || '—')}</b><small>${dataBR(n.data)} · nota ${esc(n.nota)}${n.devolucao ? ' · devolução' : ''}</small></div><div class="v"><b style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</b></div></div>`).join('');
   shell('vendas', `${topo('Vendas', 'Notas importadas do Órix. Só você vê esta tela.', `<a class="btn" href="#/importar">${ic('plus', 18)} Importar do Órix</a>`)}
-<div class="abas" role="tablist"><button role="tab" data-vt="faturado" class="${LQ ? '' : 'on'}">Faturamento (vendido)</button><button role="tab" data-vt="liquidado" class="${LQ ? 'on' : ''}">Liquidados (recebido · base da comissão)</button></div>
+<div class="abas" role="tablist"><button role="tab" data-vt="faturado" class="${LQ ? '' : 'on'}">Faturamento (vendido)</button><button role="tab" data-vt="liquidado" class="${LQ ? 'on' : ''}">Liquidados (recebido · base da comissão)</button><button role="tab" data-vt="pagto">Formas de pagamento</button></div>
 <div class="grid">${S.unidades.map((u) => { const ii = impsDe(u.id), i = ii[0]; return `<div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>${esc(u.nome)}</div><div class="val">${i ? brl(totLoja(u.id)) : '—'}</div><small>${i ? `${ii.length > 1 ? ii.length + ' importações: ' : 'importado: '}${ii.slice().reverse().map((x) => esc(x.periodo || '')).join(' · ')} · última em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : (LQ ? 'liquidados ainda não importados neste mês' : 'ainda não importado neste mês')}</small></div>`; }).join('')}</div>
 <div class="card pad filtro-box${fu || fc ? ' ativo' : ''}" style="margin-bottom:16px">
 ${fu || fc ? `<div class="filtro-ativo">${ic('check', 16)} Mostrando: <b>${fu ? curtoUnid(fu) : 'todas as lojas'}</b> · <b>${fc ? esc((codigos.find((x) => x[0] === fc) || [0, fc])[1]) : 'todos os vendedores'}</b>${fg ? ` · <b>${esc(GNx[fg] || fg)}</b>` : ''}</div>` : ''}
@@ -1414,6 +1415,86 @@ async function vBackup() {
       toast(`Backup baixado: ${tot} registros.`, 4000); render();
     } catch (err) { bt.disabled = false; msg.style.color = 'var(--alerta-fg)'; msg.textContent = 'Não foi possível fazer o backup: ' + (err.message || err); }
   };
+}
+
+/* ---------------- Vendas → Formas de pagamento ----------------
+   Hoje: à vista × a prazo, pelo vencimento das notas de FATURAMENTO (o relatório do Órix não traz Pix/cartão).
+   Quando houver o relatório de formas de pagamento, as formas entram aqui como novas séries. */
+const FX_PRAZO = [['vista', 'À vista', '#2a78d6'], ['p30', 'Até 30 dias', '#eb6834'], ['p60', '31 a 60 dias', '#1baf7a'], ['p99', 'Mais de 60 dias', '#eda100']];
+const faixaPrazo = (n) => { if (!n.data || !n.vencimento) return 'vista'; const d = Math.round((Date.parse(n.vencimento) - Date.parse(n.data)) / 86400000); return d <= 0 ? 'vista' : d <= 30 ? 'p30' : d <= 60 ? 'p60' : 'p99'; };
+function barrasEmpilhadas(linhas, { alt = 220, rot }) { // linhas: [{rotulo, valores:{k:v}, total}]
+  const W = 760, H = alt, pe = 44, pb = 26, pt = 8, max = Math.max(1, ...linhas.map((l) => l.total));
+  const bw = Math.max(4, Math.min(28, (W - pe - 8) / Math.max(1, linhas.length) - 4)), passo = (W - pe - 8) / Math.max(1, linhas.length);
+  const y = (v) => pt + (H - pt - pb) * (1 - v / max);
+  const ticks = [0, 0.5, 1].map((f) => max * f);
+  const grade = ticks.map((t) => `<line x1="${pe}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="#E7E2D6" stroke-width="1"/><text x="${pe - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#8A8176">${t >= 1000 ? Math.round(t / 1000) + ' mil' : Math.round(t)}</text>`).join('');
+  const barras = linhas.map((l, i) => { const x = pe + i * passo + (passo - bw) / 2; let acc = 0;
+    const segs = FX_PRAZO.map(([k, , cor]) => { const v = Math.max(0, l.valores[k] || 0); if (!v) return ''; const y1 = y(acc + v), y0 = y(acc); acc += v;
+      return `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - 2)}" rx="2" fill="${cor}"/>`; }).join('');
+    return `<g class="gb" data-tip="${esc(rot(l))}"><rect x="${pe + i * passo}" y="${pt}" width="${passo}" height="${H - pt - pb}" fill="transparent"/>${segs}${linhas.length <= 31 && (linhas.length <= 12 || i % 2 === 0) ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#8A8176">${esc(l.rotulo)}</text>` : ''}</g>`; }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gráfico de barras empilhadas" style="display:block">${grade}${barras}</svg>`;
+}
+async function vFormas() {
+  await D.unidades();
+  const fu = S._vu || '', fc = S._vc || '';
+  const [res, ps] = await Promise.all([q(sb.rpc('vendas_resumo', { p_mes: S.mes, p_tipo: 'faturado' })), D.pessoas()]);
+  const P = {}; ps.forEach((p) => (P[p.id] = p));
+  const nomeCod = {}; res.forEach((r) => (nomeCod[r.codigo] = r.tipo === 'pessoa' && P[r.pessoa] ? P[r.pessoa].nome : r.nome));
+  const codigos = [...new Map(res.map((r) => [r.codigo, nomeCod[r.codigo]])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  let notas = [];
+  for (let de = 0; ; de += 1000) { let qq = sb.from('vendas_notas').select('unidade,codigo,data,vencimento,valor').eq('mes', S.mes).eq('tipo', 'faturado').range(de, de + 999);
+    if (fu) qq = qq.eq('unidade', fu); if (fc) qq = qq.eq('codigo', fc); const pg = await q(qq); notas = notas.concat(pg); if (pg.length < 1000) break; }
+  const soma = () => ({ vista: 0, p30: 0, p60: 0, p99: 0 }); const T = soma(); const porDia = {}, porV = {}; let diasPond = 0, valPrazo = 0;
+  notas.forEach((n) => { const k = faixaPrazo(n), v = Number(n.valor); T[k] += v;
+    (porDia[n.data] = porDia[n.data] || soma())[k] += v; (porV[n.codigo] = porV[n.codigo] || soma())[k] += v;
+    if (k !== 'vista' && v > 0) { diasPond += v * Math.round((Date.parse(n.vencimento) - Date.parse(n.data)) / 86400000); valPrazo += v; } });
+  const tot = Object.values(T).reduce((a, x) => a + x, 0), prazo = tot - T.vista, pc = (v) => (tot ? Math.round((v / tot) * 1000) / 10 : 0);
+  const dias = Object.keys(porDia).sort().map((d) => ({ rotulo: d.slice(8, 10), data: d, valores: porDia[d], total: Object.values(porDia[d]).reduce((a, x) => a + x, 0) }));
+  const vends = Object.entries(porV).map(([c, x]) => ({ c, nome: nomeCod[c] || c, x, total: Object.values(x).reduce((a, y) => a + y, 0) })).filter((v) => Math.abs(v.total) > 0.005).sort((a, b) => b.total - a.total);
+  const tip = (l) => `${dataBR(l.data)} · ${FX_PRAZO.map(([k, n]) => `${n}: ${brl(l.valores[k] || 0)}`).join(' · ')} · Total ${brl(l.total)}`;
+  const legenda = `<div class="leg">${FX_PRAZO.map(([k, n, cor]) => `<span><i style="background:${cor}"></i>${n}</span>`).join('')}</div>`;
+  const maxV = Math.max(1, ...vends.map((v) => v.total));
+  const barrasV = vends.map((v) => `<div class="bv" data-tip="${esc(v.nome + ' · ' + FX_PRAZO.map(([k, n]) => `${n}: ${brl(v.x[k])}`).join(' · '))}"><div class="bv-n">${esc(v.nome)}</div><div class="bv-b"><div style="width:${Math.max(1, (v.total / maxV) * 100)}%;display:flex;gap:2px">${FX_PRAZO.map(([k, , cor]) => v.x[k] > 0 ? `<i style="flex:${v.x[k]};background:${cor}"></i>` : '').join('')}</div></div><div class="bv-v">${brl(v.total)}<small>${pc(v.x.vista) && v.total ? Math.round((v.x.vista / v.total) * 100) : 0}% à vista</small></div></div>`).join('');
+  const linhasT = vends.map((v) => `<tr><td><b>${esc(v.nome)}</b></td>${FX_PRAZO.map(([k]) => `<td class="r">${brl(v.x[k])}</td>`).join('')}<td class="r"><b>${brl(v.total)}</b></td><td class="r">${v.total ? Math.round((v.x.vista / v.total) * 100) : 0}%</td></tr>`).join('');
+  const nomeF = fc ? nomeCod[fc] || fc : '';
+  shell('vendas', `${topo('Vendas', 'Notas importadas do Órix. Só você vê esta tela.', `<a class="btn" href="#/importar">${ic('plus', 18)} Importar do Órix</a>`)}
+<div class="abas" role="tablist"><button role="tab" data-vt="faturado">Faturamento (vendido)</button><button role="tab" data-vt="liquidado">Liquidados (recebido · base da comissão)</button><button role="tab" data-vt="pagto" class="on">Formas de pagamento</button></div>
+<div class="card pad filtro-box${fu || fc ? ' ativo' : ''}" style="margin-bottom:16px">
+${fu || fc ? `<div class="filtro-ativo">${ic('check', 16)} Mostrando: <b>${fu ? curtoUnid(fu) : 'todas as lojas'}</b> · <b>${fc ? esc(nomeF) : 'todos os vendedores'}</b></div>` : ''}
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="campo" style="flex:1 1 180px">Loja<select class="inp" id="v-u"><option value="">Todas</option>${S.unidades.map((u) => `<option value="${u.id}" ${fu === u.id ? 'selected' : ''}>${curtoUnid(u.id)}</option>`).join('')}</select></label>
+<label class="campo" style="flex:2 1 240px">Vendedor<select class="inp" id="v-c"><option value="">Todos</option>${codigos.map(([c, n]) => `<option value="${esc(c)}" ${fc === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+<button class="btn" id="v-ok">${ic('check', 18)} Aplicar filtro</button>${fu || fc ? '<button class="btn sec" id="v-limpa">Limpar filtros</button>' : ''}</div></div>
+${notas.length ? `<div class="grid">
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Vendido no mês</div><div class="val">${brl(tot)}</div><small>${notas.length} notas de faturamento</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico" style="color:#2a78d6">${ic('coin')}</span>À vista</div><div class="val">${brl(T.vista)}</div><small>${pc(T.vista)}% do vendido</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico" style="color:#eb6834">${ic('cal')}</span>A prazo</div><div class="val">${brl(prazo)}</div><small>${pc(prazo)}% do vendido</small></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('clock')}</span>Prazo médio</div><div class="val">${valPrazo ? Math.round(diasPond / valPrazo) + ' dias' : '—'}</div><small>das vendas a prazo</small></div></div>
+<div class="aviso" style="margin-bottom:16px">${ic('info')}<div>Hoje o relatório do Órix só mostra o <b>vencimento</b> de cada nota, por isso a divisão é <b>à vista × a prazo</b> (vencimento no mesmo dia = à vista). <b>Pix, dinheiro, débito e crédito</b> entram aqui quando importarmos o relatório de formas de pagamento.</div></div>
+<div class="card pad" style="margin-bottom:16px"><div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Dia a dia${nomeF ? ' · ' + esc(nomeF) : ''}</h2>${legenda}</div>
+<div class="graf" style="margin-top:10px">${barrasEmpilhadas(dias, { rot: tip })}</div></div>
+<div class="card pad" style="margin-bottom:16px"><div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Por vendedor</h2><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${legenda}<button class="btn sec" id="fp-excel">${ic('print', 18)} Baixar Excel</button></div></div>
+<div class="graf" style="margin-top:12px">${barrasV}</div>
+<div class="tab-wrap" style="margin-top:14px"><table><thead><tr><th>Vendedor</th>${FX_PRAZO.map(([, n]) => `<th class="r">${n}</th>`).join('')}<th class="r">Total</th><th class="r">% à vista</th></tr></thead><tbody>${linhasT}</tbody>
+<tfoot><tr><td>Total</td>${FX_PRAZO.map(([k]) => `<td class="r">${brl(T[k])}</td>`).join('')}<td class="r">${brl(tot)}</td><td class="r">${pc(T.vista)}%</td></tr></tfoot></table></div></div>` : `<div class="card vazio">Nenhum faturamento importado em ${mesLabel(S.mes)}${fu || fc ? ' com esse filtro' : ''}.</div>`}
+<div id="fp-tip" class="fp-tip" hidden></div>`);
+  ligaMes();
+  const vu = document.getElementById('v-u'), vc = document.getElementById('v-c'), vok = document.getElementById('v-ok');
+  const pend = () => vok.classList.toggle('pendente', vu.value !== fu || vc.value !== fc); vu.onchange = pend; vc.onchange = pend;
+  vok.onclick = () => { S._vu = vu.value; S._vc = vc.value; render(); };
+  const lp = document.getElementById('v-limpa'); if (lp) lp.onclick = () => { S._vu = ''; S._vc = ''; render(); };
+  $app.querySelectorAll('[data-vt]').forEach((b) => (b.onclick = () => { S._vt = b.dataset.vt; S._vc = ''; S._vg = ''; render(); }));
+  // dica ao passar o mouse (barras do dia e de cada vendedor)
+  const tp = document.getElementById('fp-tip');
+  $app.querySelectorAll('[data-tip]').forEach((el) => { el.onmousemove = (e) => { tp.hidden = false; tp.textContent = el.dataset.tip; tp.style.left = Math.min(e.clientX + 14, innerWidth - 340) + 'px'; tp.style.top = e.clientY + 14 + 'px'; }; el.onmouseleave = () => (tp.hidden = true); });
+  const xb = document.getElementById('fp-excel');
+  if (xb) xb.onclick = async () => { xb.disabled = true; try { await carregaScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'); const X = window.XLSX, wb = X.utils.book_new();
+      const cab = [[`Rede do Campo · Formas de pagamento (à vista × a prazo) · ${mesLabel(S.mes)}`], [`Loja: ${fu ? curtoUnid(fu) : 'todas'} · Vendedor: ${nomeF || 'todos'}`], []];
+      const tit = FX_PRAZO.map(([, n]) => n);
+      X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(cab.concat([['Vendedor', ...tit, 'Total', '% à vista']], vends.map((v) => [v.nome, ...FX_PRAZO.map(([k]) => Math.round(v.x[k] * 100) / 100), Math.round(v.total * 100) / 100, v.total ? Math.round((v.x.vista / v.total) * 1000) / 10 : 0]))), 'Por vendedor');
+      X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(cab.concat([['Dia', ...tit, 'Total']], dias.map((d) => [dataBR(d.data), ...FX_PRAZO.map(([k]) => Math.round((d.valores[k] || 0) * 100) / 100), Math.round(d.total * 100) / 100]))), 'Dia a dia');
+      X.writeFile(wb, `formas-pagamento-${S.mes.slice(0, 7)}${fu ? '-' + fu : ''}.xlsx`);
+    } catch (err) { toast('Não foi possível gerar o Excel: ' + (err.message || err), 5000); } xb.disabled = false; };
 }
 
 const ROTAS_ESCRITA = new Set(['importar']);
