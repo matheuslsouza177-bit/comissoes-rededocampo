@@ -92,14 +92,14 @@ function param(n) { const m = location.hash.match(new RegExp('[?&]' + n + '=([^&
 /* ---------------- estrutura ---------------- */
 function menu() {
   const me = S.me; const it = [];
-  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['tabela', 'coin', 'Tabela de comissão', 'Tabela'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['importar', 'plus', 'Importação Órix', 'Importar'], ['faturamento', 'trend', 'Faturamento', 'Faturamento'], ['liquidado', 'check', 'Liquidado', 'Liquidado'], ['formas', 'coin', 'Formas de pagamento', 'Formas'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas'], ['avisos', 'bell', 'Avisos', 'Avisos'], ['backup', 'lock', 'Backup dos dados', 'Backup']);
+  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['tabela', 'coin', 'Tabela de comissão', 'Tabela'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['importar', 'plus', 'Importação Órix', 'Importar'], ['faturamento', 'trend', 'Faturamento', 'Faturamento'], ['liquidado', 'check', 'Liquidado', 'Liquidado'], ['formas', 'coin', 'Formas de pagamento', 'Formas'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas'], ['avisos', 'bell', 'Avisos', 'Avisos'], ['historico', 'clock', 'Histórico do sistema', 'Histórico'], ['backup', 'lock', 'Backup dos dados', 'Backup']);
   else if (me.is_financeiro) it.push(['pagar', 'coin', 'Comissões a pagar', 'A pagar']);
   if (!me.is_admin && (me.is_vendedor || Number(me.pct_geral) > 0)) it.push(['meu', 'home', 'Meu painel', 'Início']);
   return me.soLeitura ? it.filter((x) => x[0] !== 'importar') : it; // somente leitura não importa
 }
 /* Áreas do sistema: cada tela pertence a uma. Área nova = uma linha em GRUPOS + as telas em GRUPO_DA. */
 const GRUPOS = [['com', 'coin', 'Comissões'], ['ven', 'trend', 'Vendas'], ['adm', 'users', 'Administração']];
-const GRUPO_DA = { painel: 'com', lancar: 'com', fechamento: 'com', metas: 'com', tabela: 'com', geral: 'com', pagar: 'com', meu: 'com', vendas: 'ven', importar: 'ven', faturamento: 'ven', liquidado: 'ven', formas: 'ven', pessoas: 'adm', avisos: 'adm', backup: 'adm' };
+const GRUPO_DA = { painel: 'com', lancar: 'com', fechamento: 'com', metas: 'com', tabela: 'com', geral: 'com', pagar: 'com', meu: 'com', vendas: 'ven', importar: 'ven', faturamento: 'ven', liquidado: 'ven', formas: 'ven', pessoas: 'adm', avisos: 'adm', historico: 'adm', backup: 'adm' };
 const gruposMenu = (it) => GRUPOS.map(([id, i, l]) => ({ id, i, l, itens: it.filter((x) => (GRUPO_DA[x[0]] || 'com') === id) })).filter((g) => g.itens.length);
 function gruposAbertos() { try { return new Set(JSON.parse(localStorage.getItem('menu-aberto') || '[]')); } catch (e) { return new Set(); } }
 function salvaAbertos(s) { try { localStorage.setItem('menu-aberto', JSON.stringify([...s])); } catch (e) {} }
@@ -567,7 +567,7 @@ ${(() => { const falta = S._emTipo === 'falta'; const lista = falta ? listaFalta
 ${lista.map((x, i) => `<div class="lin" style="flex-wrap:wrap"><div class="t"><b>${esc(x.p.nome)}</b><small>${falta ? `meta ${brl(x.l.meta)} · vendido ${brl(x.l.vendido || 0)} · ${Number(x.l.vendido || 0) >= Number(x.l.meta) ? '<b style="color:var(--ok-fg)">meta batida</b>' : 'falta ' + brl(Number(x.l.meta) - Number(x.l.vendido || 0))}` : `${x.l ? 'vendas ' + (x.l.comissao != null ? brl(x.l.comissao) : '—') : ''}${x.l && x.g ? ' · ' : ''}${x.g ? 'comissão geral ' + brl(x.g.valor) : ''}`}</small></div><span class="chip ok" data-em-ok="${i}" style="display:none">${ic('check', 12)} aberto</span><div style="display:flex;gap:8px;flex-wrap:wrap">${falta ? `<button class="btn" data-copia="${i}" style="min-height:38px" aria-label="Copiar a mensagem de ${esc(x.p.nome)}">Copiar</button>` : ''}${falta && celZap(x.p) ? `<button class="btn sec" data-zap="${i}" style="min-height:38px" aria-label="WhatsApp para ${esc(x.p.nome)}">WhatsApp</button>` : ''}<button class="btn sec" data-env="${i}" style="min-height:38px" aria-label="Enviar e-mail agora para ${esc(x.p.nome)}">${ic('check', 16)} Enviar e-mail</button><button class="btn sec" data-em="${i}" style="min-height:38px" title="Abrir no Gmail para conferir antes de enviar" aria-label="Abrir no Gmail para ${esc(x.p.nome)}">Gmail</button></div></div>`).join('') || '<div class="vazio">Nenhum vendedor com meta neste mês.</div>'}</div>`; })()}
 <div class="so-print"><p><b>Total a pagar: ${brl(T.com + G)}</b> (vendas ${brl(T.com)} + comissão geral ${brl(G)})</p></div>
 <p style="font-size:13px;color:var(--suave)">* média com menos de 3 meses (vendedor novo).</p>
-${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin-bottom:6px">Registro de alterações</h2>${alt.map((a) => `<div style="padding:8px 0;border-bottom:1px solid #F0ECE2;font-size:14px"><small style="color:var(--suave)">${new Date(a.em).toLocaleString('pt-BR')}</small><div>${esc(a.descricao)}</div></div>`).join('')}</div>` : ''}`);
+${alt.length ? `<div class="card pad nao-print"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><h2 style="font-size:22px">Registro de alterações</h2><a class="btn sec" href="#/historico">${ic('clock', 18)} Histórico completo</a></div>${alt.map((a) => `<div style="padding:8px 0;border-bottom:1px solid #F0ECE2;font-size:14px"><small style="color:var(--suave)">${new Date(a.em).toLocaleString('pt-BR')}</small><div>${esc(a.descricao)}</div></div>`).join('')}</div>` : ''}`);
   ligaMes();
   document.getElementById('imprimir').onclick = () => window.print();
   const modoFalta = S._emTipo === 'falta'; const lista = modoFalta ? listaFalta(d) : destinatariosComissao(d); const abertos = new Set();
@@ -1668,7 +1668,69 @@ ${vends.map((v) => `<div class="pv-l" data-tip="${esc(v.nome + ' · ' + SER.filt
     } catch (err) { toast('Não foi possível gerar o Excel: ' + (err.message || err), 5000); } xb.disabled = false; };
 }
 const ROTAS_ESCRITA = new Set(['importar']);
-const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, vendas: () => { location.hash = '#/faturamento'; }, faturamento: () => { S._vt = 'faturado'; return vVendas(); }, liquidado: () => { S._vt = 'liquidado'; return vVendas(); }, formas: () => vFormas(), importar: vImportar, tabela: vTabela, geral: vGeral, pagar: vPagar, pessoas: vPessoas, backup: vBackup, meu: () => vMeu(), ver: vVer };
+/* ---------------- Histórico: tudo o que foi feito no sistema, por quem e quando ---------------- */
+const AREAS_HIST = ['Pagamentos', 'Lançamentos', 'Metas', 'Fechamento', 'Tabela de comissão', 'Importação', 'Pessoas', 'Avisos', 'E-mails', 'Acesso', 'Outros'];
+const COR_AREA = { Pagamentos: 'ok', 'Lançamentos': 'sol', Metas: 'sol', Fechamento: 'al', 'Tabela de comissão': 'cinza', 'Importação': 'cinza', Pessoas: 'ok', Avisos: 'cinza', 'E-mails': 'cinza', Acesso: 'cinza', Outros: 'cinza' };
+const POR_PAG_HIST = 100;
+function filtroHist(qb, F) {
+  const hoje = new Date(); const ini = (d) => { const x = new Date(hoje); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - d); return x.toISOString(); };
+  if (F.per === 'hoje') qb = qb.gte('em', ini(0)); else if (F.per === '7') qb = qb.gte('em', ini(6)); else if (F.per === '30') qb = qb.gte('em', ini(29));
+  else if (F.per === 'mes') { qb = qb.gte('em', new Date(S.mes + 'T00:00:00').toISOString()).lt('em', new Date(addMes(S.mes, 1) + 'T00:00:00').toISOString()); }
+  if (F.area) qb = qb.eq('area', F.area);
+  if (F.quem === 'sistema') qb = qb.is('autor', null); else if (F.quem) qb = qb.eq('autor', F.quem);
+  if (F.busca) qb = qb.ilike('descricao', '%' + F.busca.replace(/[%_,()]/g, ' ') + '%');
+  if (F.semAcesso && F.area !== 'Acesso') qb = qb.neq('area', 'Acesso');
+  return qb;
+}
+async function vHistorico() {
+  const F = S._hf || (S._hf = { per: '7', area: '', quem: '', busca: '', pag: 0, semAcesso: true });
+  const pessoas = await D.pessoas();
+  const NOME = {}; pessoas.forEach((p) => { if (p.auth_id) NOME[p.auth_id] = p.nome; });
+  const { data, count, error } = await filtroHist(sb.from('alteracoes').select('*', { count: 'exact' }), F).order('em', { ascending: false }).range(F.pag * POR_PAG_HIST, F.pag * POR_PAG_HIST + POR_PAG_HIST - 1);
+  if (error) throw error;
+  const quem = (a) => (a.autor ? NOME[a.autor] || 'Usuário removido' : 'Sistema (automático)');
+  const diaDe = (em) => new Date(em).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase());
+  let ultDia = '', linhas = '';
+  (data || []).forEach((a) => { const dia = diaDe(a.em);
+    if (dia !== ultDia) { linhas += `<div class="hs-dia">${esc(dia)}</div>`; ultDia = dia; }
+    linhas += `<div class="hs-lin"><div class="hs-hora">${new Date(a.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div><div class="hs-txt"><div class="hs-top"><b>${esc(quem(a))}</b><span class="chip ${COR_AREA[a.area] || 'cinza'}">${esc(a.area || 'Outros')}</span></div><div>${esc(a.descricao)}</div></div></div>`; });
+  const total = count || 0, pags = Math.max(1, Math.ceil(total / POR_PAG_HIST));
+  const PER = [['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias'], ['mes', mesLabel(S.mes)], ['tudo', 'Tudo']];
+  const ativos = pessoas.filter((p) => p.auth_id).sort((a, b) => a.nome.localeCompare(b.nome));
+  shell('historico', `${topo('Histórico do sistema', 'Tudo o que é feito no sistema: quem fez, o quê e quando. Fica registrado automaticamente e ninguém consegue apagar.', `<button class="btn sec" id="hs-xls">${ic('print', 18)} Baixar Excel</button>`, false)}
+<div class="card pad" style="margin-bottom:16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-wrap:wrap;gap:8px">${PER.map(([k, l]) => `<button class="chip-btn ${F.per === k ? 'on' : ''}" data-per="${k}">${esc(l)}</button>`).join('')}</div>
+<div class="hs-filtros">
+<label class="campo">Quem fez<select class="inp" id="hs-quem"><option value="">Todos</option>${ativos.map((p) => `<option value="${p.auth_id}" ${F.quem === p.auth_id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}<option value="sistema" ${F.quem === 'sistema' ? 'selected' : ''}>Sistema (automático)</option></select></label>
+<label class="campo">Área<select class="inp" id="hs-area"><option value="">Todas</option>${AREAS_HIST.map((a) => `<option ${F.area === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
+<label class="campo">Procurar<input class="inp" id="hs-busca" placeholder="Nome, valor, palavra…" value="${esc(F.busca)}"></label>
+</div>
+<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--suave)"><input type="checkbox" id="hs-acesso" ${F.semAcesso ? 'checked' : ''}> Esconder as entradas no sistema (logins)</label>
+</div>
+<div class="card pad">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px"><small style="color:var(--suave)">${total.toLocaleString('pt-BR')} registro${total === 1 ? '' : 's'}${pags > 1 ? ` · página ${F.pag + 1} de ${pags}` : ''}</small></div>
+${linhas || '<div class="vazio" style="padding:30px 0;text-align:center;color:var(--suave)">Nada registrado com estes filtros.</div>'}
+${pags > 1 ? `<div style="display:flex;gap:8px;justify-content:center;margin-top:14px"><button class="btn sec" id="hs-ant" ${F.pag ? '' : 'disabled'}>‹ Mais novos</button><button class="btn sec" id="hs-prox" ${F.pag + 1 < pags ? '' : 'disabled'}>Mais antigos ›</button></div>` : ''}
+</div>`);
+  const ir = (m) => { Object.assign(F, m); render(); };
+  $app.querySelectorAll('[data-per]').forEach((b) => (b.onclick = () => ir({ per: b.dataset.per, pag: 0 })));
+  document.getElementById('hs-quem').onchange = (e) => ir({ quem: e.target.value, pag: 0 });
+  document.getElementById('hs-area').onchange = (e) => ir({ area: e.target.value, pag: 0 });
+  document.getElementById('hs-acesso').onchange = (e) => ir({ semAcesso: e.target.checked, pag: 0 });
+  const bu = document.getElementById('hs-busca'); let tm; bu.oninput = () => { clearTimeout(tm); tm = setTimeout(() => ir({ busca: bu.value.trim(), pag: 0 }), 450); };
+  if (F.busca) { bu.focus(); bu.setSelectionRange(bu.value.length, bu.value.length); }
+  const an = document.getElementById('hs-ant'), pr = document.getElementById('hs-prox');
+  if (an) an.onclick = () => { window.scrollTo(0, 0); ir({ pag: F.pag - 1 }); }; if (pr) pr.onclick = () => { window.scrollTo(0, 0); ir({ pag: F.pag + 1 }); };
+  const xb = document.getElementById('hs-xls');
+  xb.onclick = async () => { xb.disabled = true; try {
+    const { data: tudo, error: e2 } = await filtroHist(sb.from('alteracoes').select('*'), F).order('em', { ascending: false }).limit(10000); if (e2) throw e2;
+    await carregaScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'); const X = window.XLSX, wb = X.utils.book_new();
+    const ws = X.utils.aoa_to_sheet([['Data', 'Hora', 'Quem fez', 'Área', 'O que foi feito'], ...tudo.map((a) => { const d = new Date(a.em); return [d.toLocaleDateString('pt-BR'), d.toLocaleTimeString('pt-BR'), quem(a), a.area || 'Outros', a.descricao]; })]);
+    ws['!cols'] = [{ wch: 11 }, { wch: 9 }, { wch: 22 }, { wch: 18 }, { wch: 110 }]; X.utils.book_append_sheet(wb, ws, 'Histórico');
+    X.writeFile(wb, `historico-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  } catch (e) { erro(e); } xb.disabled = false; };
+}
+const ROTAS = { historico: vHistorico, painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, vendas: () => { location.hash = '#/faturamento'; }, faturamento: () => { S._vt = 'faturado'; return vVendas(); }, liquidado: () => { S._vt = 'liquidado'; return vVendas(); }, formas: () => vFormas(), importar: vImportar, tabela: vTabela, geral: vGeral, pagar: vPagar, pessoas: vPessoas, backup: vBackup, meu: () => vMeu(), ver: vVer };
 async function render() {
   if (S.recuperando) return vLogin('recuperar');
   if (!S.session) return vLogin();
@@ -1685,6 +1747,7 @@ async function carregarMe() {
   if (error) { erro(error); return; }
   if (!data || !data.ativo) { S.me = { id: S.session.user.id, nome: '', ativo: false }; } else S.me = data;
   if (S.me.is_leitura && !S.me.is_admin) { S.me.is_admin = true; S.me.soLeitura = true; }
+  if (S.me.ativo) sb.rpc('registrar_acesso').then(() => {}, () => {}); // histórico: entrou no sistema
   S.aniv = S.me.ativo ? await q(sb.rpc('aniversariantes', { p_dias: 7 })).catch(() => []) : [];
 }
 /* Aniversários: faixa no topo de qualquer tela no dia (fecha com X e não volta no mesmo dia) */
