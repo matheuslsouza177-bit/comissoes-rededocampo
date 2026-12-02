@@ -774,16 +774,19 @@ async function lerXlsx(file) {
 }
 /* Comissão pela TABELA do sistema: % da faixa do grupo do produto conforme o desconto do item.
    Regra específica do produto vale primeiro; grupo sem regra própria usa a REGRA GERAL (00000).
-   Desconto negativo (vendido acima da tabela) conta como "sem desconto". Sem faixa = 0% (avisado). */
+   Desconto negativo (vendido acima da tabela) conta como "sem desconto". Desconto acima da última faixa = sem comissão
+   (regra). Grupo sem nenhuma faixa = 0% e a importação avisa. */
 function regraComissao(faixas) {
   const porG = {}, porP = {};
   (faixas || []).forEach((f) => { if (+f.desconto_de > +f.desconto_ate || f.tipo === 'M' || f.subgrupo) return;
     if (f.produto) (porP[String(f.produto).split(' ')[0]] = porP[String(f.produto).split(' ')[0]] || []).push(f); else (porG[f.grupo] = porG[f.grupo] || []).push(f); });
   const acha = (L, d) => { const m = (L || []).filter((f) => d >= +f.desconto_de - 1e-9 && d <= +f.desconto_ate + 1e-9); if (!m.length) return null;
     m.sort((a, b) => (+a.desconto_ate - +a.desconto_de) - (+b.desconto_ate - +b.desconto_de)); return +m[0].pct; };
-  return (grupo, produto, desconto) => { const d = Math.max(0, Number(desconto) || 0);
+  const f = (grupo, produto, desconto) => { const d = Math.max(0, Number(desconto) || 0);
     const pp = acha(porP[String(produto || '').trim()], d); if (pp != null) return pp;
     return acha(porG[grupo] || porG['00000'], d); };
+  f.temRegra = (grupo) => !!(porG[grupo] || porG['00000']); // grupo sem nenhuma faixa = falta regra; com faixa = desconto acima do limite
+  return f;
 }
 /* Relatório do Órix ("Cálculo e Apuração de Comissões" → "Gerar Planilha"): uma linha por item.
    Junta os itens em notas (por vendedor) e calcula os totais. Devolução = operação de entrada / valor negativo. */
@@ -795,7 +798,7 @@ function lerOrix(linhas, liq = false, faixas = null) {
   const falta = precisa.filter((h) => !H[h]); if (falta.length) throw new Error('Faltam colunas no relatório: ' + falta.join(', '));
   const COL_REC = 'Vlr.Recebido Item no Período';
   if (liq && (!H['Grp.Produto'] || !H['% Faixa'])) throw new Error('Para calcular a comissão pela Tabela, o relatório de liquidados precisa das colunas "Grp.Produto" e "% Faixa".');
-  const pctDe = liq ? regraComissao(faixas) : null; let semRegra = 0, semRegraValor = 0;
+  const pctDe = liq ? regraComissao(faixas) : null; let semRegra = 0, semRegraValor = 0, acimaLimite = 0; const gruposSemRegra = new Set();
   if (liq && !H[COL_REC]) throw new Error('Este não parece o relatório de LIQUIDADOS (falta a coluna "' + COL_REC + '"). Gere o relatório filtrando pela liquidação, ou escolha "Faturamento".');
   const g = (l, h) => (H[h] ? l[H[h]] : undefined); const num = (v) => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
   const data = (v) => { if (v == null || v === '') return null; const s = String(v).trim(); let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${m[3]}-${m[2]}-${m[1]}`;
@@ -812,14 +815,14 @@ function lerOrix(linhas, liq = false, faixas = null) {
     const n = notas[k] || (notas[k] = { codigo: cod, especie: g(l, 'Esp.') || null, serie: g(l, 'Ser.') || null, nota: String(g(l, 'Nota')).trim(), data: data(g(l, 'Data')), vencimento: data(g(l, 'Vencimento')), cliente: String(g(l, 'Cliente') || '').trim() || null, valor: 0, devolucao: dev, comissao: 0, comissao_orix: 0, itens: 0 });
     const cOrix = num(g(l, 'Vlr.Comissão')); let cItem = cOrix;
     if (liq) { const pc = pctDe(String(g(l, 'Grp.Produto') || '').trim(), g(l, 'Cód. Prod.'), num(g(l, '% Faixa')));
-      if (pc == null) { semRegra++; semRegraValor += valor; } cItem = (dev ? -Math.abs(valor) : valor) * (pc || 0) / 100; }
+      if (pc == null) { const gr = String(g(l, 'Grp.Produto') || '').trim(); if (pctDe.temRegra(gr)) acimaLimite++; else { semRegra++; semRegraValor += valor; gruposSemRegra.add(gr + (g(l, 'Descrição Grupo de Produtos') ? ' ' + g(l, 'Descrição Grupo de Produtos') : '')); } } cItem = (dev ? -Math.abs(valor) : valor) * (pc || 0) / 100; }
     n.valor += dev ? -Math.abs(valor) : valor; n.comissao += cItem; n.comissao_orix += cOrix; n.itens++;
     const v = vend[cod] || (vend[cod] = { codigo: cod, nome: String(g(l, 'Nome Vendedor /RTV') || cod).trim(), vendas: 0, devol: 0, comissao: 0, comissao_orix: 0, notas: new Set() });
     if (dev) v.devol += -Math.abs(valor); else { v.vendas += valor; v.notas.add(k); } v.comissao += cItem; v.comissao_orix += cOrix;
   }
   const lista = Object.values(notas).map((n) => ({ ...n, valor: Math.round(n.valor * 100) / 100, comissao: Math.round(n.comissao * 100) / 100, comissao_orix: Math.round(n.comissao_orix * 100) / 100 }));
   const vs = Object.values(vend).map((v) => ({ ...v, notas: v.notas.size, liquido: Math.round((v.vendas + v.devol) * 100) / 100 })).sort((a, b) => b.liquido - a.liquido);
-  return { mes: ini.slice(0, 8) + '01', periodo: `${dataBR(ini)} a ${dataBR(fim)}`, notas: lista, vendedores: vs, total: Math.round(lista.reduce((a, n) => a + n.valor, 0) * 100) / 100, semRegra, semRegraValor: Math.round(semRegraValor * 100) / 100 };
+  return { mes: ini.slice(0, 8) + '01', periodo: `${dataBR(ini)} a ${dataBR(fim)}`, notas: lista, vendedores: vs, total: Math.round(lista.reduce((a, n) => a + n.valor, 0) * 100) / 100, semRegra, semRegraValor: Math.round(semRegraValor * 100) / 100, acimaLimite, gruposSemRegra: [...gruposSemRegra] };
 }
 
 /* ---------------- Importar do Órix (só admin) ---------------- */
@@ -858,7 +861,7 @@ async function vImportar() {
     const linhas = R.vendedores.map((v) => `<tr><td><b>${esc(v.nome)}</b><br><small style="color:var(--suave)">código ${esc(v.codigo)}${V[v.codigo] ? ' · já vinculado' : ' · <b style="color:var(--alerta-fg)">confira</b>'}</small></td><td class="r">${v.notas}</td><td class="r">${brl(v.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${v.devol ? brl(v.devol) : '—'}</td><td class="r"><b>${brl(v.liquido)}</b></td><td class="r">${temCom ? brl(v.comissao) : '—'}${LQ ? `<br><small style="color:var(--suave)">Órix ${brl(v.comissao_orix)}</small>` : ''}</td><td style="min-width:220px"><select class="inp" data-cod="${esc(v.codigo)}" aria-label="Quem é ${esc(v.nome)} no sistema">${opcoes(v.codigo, v.nome)}</select></td></tr>`).join('');
     const unidSel = () => document.getElementById('im-unid').value;
     const mesInteiro = R.periodo === `${dataBR(R.mes)} a ${dataBR(fimMes(R.mes))}`;
-    const avisoRegra = LQ && R.semRegra ? `<div class="aviso amarelo">${ic('info')}<div><b>${R.semRegra} itens (${brl(R.semRegraValor)}) não têm faixa na Tabela de comissão</b> e ficaram com comissão zero. Confira os "Pontos para revisar" em <a href="#/tabela">Tabela de comissão</a> e importe de novo.</div></div>` : '';
+    const avisoRegra = LQ && R.semRegra ? `<div class="aviso amarelo">${ic('info')}<div><b>${R.semRegra} itens (${brl(R.semRegraValor)}) são de grupo sem nenhuma regra na Tabela</b> (${esc(R.gruposSemRegra.join(', '))}) e ficaram com comissão zero. Se esses grupos devem ter comissão, cadastre em <a href="#/tabela">Tabela de comissão</a> e importe de novo.</div></div>` : '';
     res.innerHTML = `${avisoRegra}${LQ && !mesInteiro ? `<div class="aviso laranja">${ic('info')}<div><b>Atenção: este arquivo de liquidados não é do mês inteiro (${esc(R.periodo)}).</b> O certo é gerar de ${dataBR(R.mes)} a ${dataBR(fimMes(R.mes))}. Se continuar, notas pagas em parcelas podem ficar com valor errado.</div></div>` : ''}${mm.status === 'fechado' ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(R.mes)} está fechado no sistema.</b> Para importar, reabra o mês em Relatórios e fechamento.</div></div>` : ''}
 ${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>${LQ ? 'Liquidados já importados' : 'Faturamento já importado'} em ${mesLabel(R.mes)}: ${imps.map((i) => `${curtoUnid(i.unidade)} em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} (${esc(i.periodo || '')})`).join(' · ')}. As notas deste arquivo serão somadas às que já estão; as repetidas são atualizadas, sem duplicar.</div></div>` : ''}
 <div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('cal')}</span>Mês</div><div class="val" style="font-size:26px">${mesLabel(R.mes)}</div><small>${esc(R.periodo)}</small></div>
