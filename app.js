@@ -117,7 +117,8 @@ function travaLeitura() {
   trava(); setTimeout(trava, 0); // telas que montam pedaços logo depois
   $app.querySelectorAll('main a[href="#/importar"]').forEach((a) => a.remove());
 }
-function rotaPadrao() { const m = menu(); return m.length ? m[0][0] : 'sem-acesso'; }
+// perfil somente leitura (Jayme): abre direto nas vendas por forma de pagamento, mais visual
+function rotaPadrao() { const m = menu(); if (S.me && S.me.soLeitura) return 'vendas'; return m.length ? m[0][0] : 'sem-acesso'; }
 function shell(rota, html) {
   const it = menu(); const me = S.me; const ini = esc((me.nome || '?').trim().slice(0, 1).toUpperCase());
   const papel = me.soLeitura ? 'Administrador · leitura' : me.is_admin ? 'Administrador' : me.is_financeiro ? 'Financeiro' : me.is_vendedor ? 'Vendedor' : 'Colaborador';
@@ -1644,7 +1645,7 @@ async function carregarMe() {
   const { data, error } = await sb.from('pessoas').select('*').eq('auth_id', S.session.user.id).maybeSingle();
   if (error) { erro(error); return; }
   if (!data || !data.ativo) { S.me = { id: S.session.user.id, nome: '', ativo: false }; } else S.me = data;
-  if (S.me.is_leitura && !S.me.is_admin) { S.me.is_admin = true; S.me.soLeitura = true; }
+  if (S.me.is_leitura && !S.me.is_admin) { S.me.is_admin = true; S.me.soLeitura = true; if (!S._vt) S._vt = 'pagto'; }
   S.aniv = S.me.ativo ? await q(sb.rpc('aniversariantes', { p_dias: 7 })).catch(() => []) : [];
 }
 /* Aniversários: faixa no topo de qualquer tela no dia (fecha com X e não volta no mesmo dia) */
