@@ -300,3 +300,28 @@ tr[data-vg]:hover td{background:#F3F7EF}
 .bv-b{height:18px}
 .bv-b i{height:18px}
 .leg{font-size:14px}
+
+/* Formas de pagamento: barra dividida + lista por forma + atalhos de dia */
+.seg-alta{display:flex;gap:2px;height:44px;margin:14px 0 6px;border-radius:10px;overflow:hidden}
+.seg-alta div{display:flex;align-items:center;justify-content:center;min-width:3px}
+.seg-alta span{color:#fff;font-weight:700;font-size:14px;text-shadow:0 1px 2px rgba(0,0,0,.25)}
+.fp-lista{display:flex;flex-direction:column;margin-top:8px}
+.fp-l{display:grid;grid-template-columns:150px 1fr 130px 120px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #F0ECE2}
+.fp-n{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--madeira);font-size:15px}
+.fp-n i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.fp-b{height:14px;background:#F3F1EA;border-radius:4px;overflow:hidden}
+.fp-b i{display:block;height:14px;border-radius:4px}
+.fp-l b{text-align:right;font-size:16px;color:var(--madeira)}
+.fp-l small{text-align:right;color:var(--suave);font-size:13px}
+.fp-atalhos{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:14px;color:var(--suave)}
+.chip-btn{border:1px solid var(--linha);background:#fff;border-radius:999px;padding:6px 14px;font:inherit;font-weight:600;color:var(--madeira);cursor:pointer}
+.chip-btn.on{background:var(--g700);border-color:var(--g700);color:#fff}
+.chip-btn:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:700px){.fp-l{grid-template-columns:1fr auto;row-gap:4px}.fp-b{grid-column:1/-1;order:3}.fp-l small{grid-column:1/-1;text-align:left}}
+.mm{display:flex;flex-direction:column;margin-top:8px}
+.mm-f{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:start;padding:10px 0;border-top:1px solid #F0ECE2}
+.mm-bs{display:flex;flex-direction:column;gap:6px}
+.mm-b{display:grid;grid-template-columns:70px 1fr 120px;gap:10px;align-items:center}
+.mm-m{font-size:13px;color:var(--suave);text-transform:capitalize}
+.mm-b b{text-align:right;font-size:14px;color:var(--madeira)}
+@media (max-width:700px){.mm-f{grid-template-columns:1fr}.mm-b{grid-template-columns:60px 1fr 100px}}
