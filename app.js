@@ -92,14 +92,14 @@ function param(n) { const m = location.hash.match(new RegExp('[?&]' + n + '=([^&
 /* ---------------- estrutura ---------------- */
 function menu() {
   const me = S.me; const it = [];
-  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['tabela', 'coin', 'Tabela de comissão', 'Tabela'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['vendas', 'trend', 'Vendas (Órix)', 'Vendas'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas'], ['avisos', 'bell', 'Avisos', 'Avisos']);
+  if (me.is_admin) it.push(['painel', 'home', 'Painel', 'Painel'], ['lancar', 'plus', 'Lançar comissões', 'Lançar'], ['fechamento', 'chart', 'Relatórios e fechamento', 'Fechamento'], ['metas', 'cal', 'Metas do ano', 'Metas'], ['tabela', 'coin', 'Tabela de comissão', 'Tabela'], ['geral', 'shop', 'Comissão geral', 'Geral'], ['pagar', 'coin', 'Comissões a pagar', 'A pagar'], ['vendas', 'trend', 'Vendas (Órix)', 'Vendas'], ['pessoas', 'users', 'Pessoas e permissões', 'Pessoas'], ['avisos', 'bell', 'Avisos', 'Avisos'], ['backup', 'lock', 'Backup dos dados', 'Backup']);
   else if (me.is_financeiro) it.push(['pagar', 'coin', 'Comissões a pagar', 'A pagar']);
   if (!me.is_admin && (me.is_vendedor || Number(me.pct_geral) > 0)) it.push(['meu', 'home', 'Meu painel', 'Início']);
   return it;
 }
 /* Áreas do sistema: cada tela pertence a uma. Área nova = uma linha em GRUPOS + as telas em GRUPO_DA. */
 const GRUPOS = [['com', 'coin', 'Comissões'], ['ven', 'trend', 'Vendas'], ['adm', 'users', 'Administração']];
-const GRUPO_DA = { painel: 'com', lancar: 'com', fechamento: 'com', metas: 'com', tabela: 'com', geral: 'com', pagar: 'com', meu: 'com', vendas: 'ven', importar: 'ven', pessoas: 'adm', avisos: 'adm' };
+const GRUPO_DA = { painel: 'com', lancar: 'com', fechamento: 'com', metas: 'com', tabela: 'com', geral: 'com', pagar: 'com', meu: 'com', vendas: 'ven', importar: 'ven', pessoas: 'adm', avisos: 'adm', backup: 'adm' };
 const gruposMenu = (it) => GRUPOS.map(([id, i, l]) => ({ id, i, l, itens: it.filter((x) => (GRUPO_DA[x[0]] || 'com') === id) })).filter((g) => g.itens.length);
 function gruposAbertos() { try { return new Set(JSON.parse(localStorage.getItem('menu-aberto') || '[]')); } catch (e) { return new Set(); } }
 function salvaAbertos(s) { try { localStorage.setItem('menu-aberto', JSON.stringify([...s])); } catch (e) {} }
@@ -253,7 +253,7 @@ async function vPainel() {
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('lock')}</span>Status do mês</div><div class="val" style="font-size:26px">${d.m.status === 'fechado' ? 'Fechado' : 'Em aberto'}</div><small>${d.m.status === 'fechado' ? 'Pagamento até ' + dataBR(d.m.prazo) : 'Falta conferir e fechar'}</small></div></div>
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))">${unid}</div>
 ${falta.length ? `<div class="aviso laranja">${ic('info')}<div><b>Falta lançar ${falta.length} vendedor(es):</b> ${falta.map((p) => esc(p.nome)).join(', ')}. <a href="#/lancar">Lançar agora</a></div></div>` : ''}
-${cardProxAniversarios()}${topHTML}<div class="card"><div class="pad" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Ranking do mês</h2><div class="abas" role="tablist" style="margin:0"><button role="tab" data-rk="vend" class="${porPct ? '' : 'on'}">Mais vendeu</button><button role="tab" data-rk="pct" class="${porPct ? 'on' : ''}">% da meta</button></div><a href="#/fechamento">Relatório completo</a></div>
+${avisoBackup()}${cardProxAniversarios()}${topHTML}<div class="card"><div class="pad" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Ranking do mês</h2><div class="abas" role="tablist" style="margin:0"><button role="tab" data-rk="vend" class="${porPct ? '' : 'on'}">Mais vendeu</button><button role="tab" data-rk="pct" class="${porPct ? 'on' : ''}">% da meta</button></div><a href="#/fechamento">Relatório completo</a></div>
 ${rank.length ? `<div class="desk tab-wrap"><table><thead><tr><th>#</th><th>Vendedor</th><th>Unidade</th><th class="r">Meta</th><th class="r">Vendido</th><th class="c">%</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div>` : '<div class="vazio">Nenhum lançamento neste mês ainda.</div>'}</div>`);
   ligaMes(); fa.ligar();
   $app.querySelectorAll('[data-rk]').forEach((b) => (b.onclick = () => { S._rk = b.dataset.rk; render(); }));
@@ -812,11 +812,12 @@ async function vImportar() {
 <div class="card pad" style="display:flex;flex-direction:column;gap:14px;margin-bottom:16px">
 <div class="aviso" style="margin:0">${ic('info')}<div>A planilha é lida aqui no seu computador. Para o sistema vão só as notas resumidas (número, data, cliente, valor e comissão de cada nota). Pode importar por partes (um dia, uma semana) ou repetir um arquivo: notas novas são <b>somadas</b>, notas repetidas são <b>atualizadas</b> (sem duplicar) e as que já estavam <b>continuam</b>.</div></div>
 <label class="campo">Que relatório é este?<select class="inp" id="im-tipo"><option value="faturado" ${S._imT !== 'liquidado' ? 'selected' : ''}>Faturamento: tudo o que foi vendido no mês (metas e ranking)</option><option value="liquidado" ${S._imT === 'liquidado' ? 'selected' : ''}>Liquidados: o que foi recebido no mês (base da comissão)</option></select></label>
+<div class="aviso amarelo" id="im-dica-liq" style="margin:0;${S._imT === 'liquidado' ? '' : 'display:none'}">${ic('info')}<div><b>Liquidados: importe sempre o mês inteiro (dia 1 ao último dia).</b> Se a mesma nota for paga em parcelas e você importar por partes, a parte importada depois substitui a anterior.</div></div>
 <label class="campo">De qual loja é este relatório?<select class="inp" id="im-unid"><option value="">Escolha…</option>${S.unidades.map((u) => `<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select></label>
 <label class="campo">Arquivo do Órix (.xlsx)<input class="inp" type="file" id="im-arq" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="padding-top:10px"></label>
 <p id="im-msg" style="margin:0;color:var(--alerta-fg);font-size:14px"></p></div><div id="im-res"></div>`);
   const msg = document.getElementById('im-msg'), res = document.getElementById('im-res');
-  document.getElementById('im-tipo').onchange = (e) => { S._imT = e.target.value; const f = document.getElementById('im-arq'); if (f.files[0]) f.onchange({ target: f }); };
+  document.getElementById('im-tipo').onchange = (e) => { S._imT = e.target.value; document.getElementById('im-dica-liq').style.display = S._imT === 'liquidado' ? '' : 'none'; const f = document.getElementById('im-arq'); if (f.files[0]) f.onchange({ target: f }); };
   document.getElementById('im-arq').onchange = async (e) => {
     const file = e.target.files[0]; res.innerHTML = ''; msg.textContent = ''; if (!file) return;
     msg.style.color = 'var(--suave)'; msg.textContent = 'Lendo a planilha…';
@@ -830,7 +831,8 @@ async function vImportar() {
       return `<option value="">— escolha —</option><optgroup label="Pessoa do sistema">${ps.map((p) => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.nome)} · ${curtoUnid(p.unidade)}</option>`).join('')}</optgroup><optgroup label="Outros"><option value="loja" ${sel === 'loja' ? 'selected' : ''}>Conta só no total da loja (ex.: balcão)</option><option value="ignorar" ${sel === 'ignorar' ? 'selected' : ''}>Não conta em nada</option></optgroup>`; };
     const linhas = R.vendedores.map((v) => `<tr><td><b>${esc(v.nome)}</b><br><small style="color:var(--suave)">código ${esc(v.codigo)}${V[v.codigo] ? ' · já vinculado' : ' · <b style="color:var(--alerta-fg)">confira</b>'}</small></td><td class="r">${v.notas}</td><td class="r">${brl(v.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${v.devol ? brl(v.devol) : '—'}</td><td class="r"><b>${brl(v.liquido)}</b></td><td class="r">${temCom ? brl(v.comissao) : '—'}</td><td style="min-width:220px"><select class="inp" data-cod="${esc(v.codigo)}" aria-label="Quem é ${esc(v.nome)} no sistema">${opcoes(v.codigo, v.nome)}</select></td></tr>`).join('');
     const unidSel = () => document.getElementById('im-unid').value;
-    res.innerHTML = `${mm.status === 'fechado' ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(R.mes)} está fechado no sistema.</b> Para importar, reabra o mês em Relatórios e fechamento.</div></div>` : ''}
+    const mesInteiro = R.periodo === `${dataBR(R.mes)} a ${dataBR(fimMes(R.mes))}`;
+    res.innerHTML = `${LQ && !mesInteiro ? `<div class="aviso laranja">${ic('info')}<div><b>Atenção: este arquivo de liquidados não é do mês inteiro (${esc(R.periodo)}).</b> O certo é gerar de ${dataBR(R.mes)} a ${dataBR(fimMes(R.mes))}. Se continuar, notas pagas em parcelas podem ficar com valor errado.</div></div>` : ''}${mm.status === 'fechado' ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(R.mes)} está fechado no sistema.</b> Para importar, reabra o mês em Relatórios e fechamento.</div></div>` : ''}
 ${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>${LQ ? 'Liquidados já importados' : 'Faturamento já importado'} em ${mesLabel(R.mes)}: ${imps.map((i) => `${curtoUnid(i.unidade)} em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} (${esc(i.periodo || '')})`).join(' · ')}. As notas deste arquivo serão somadas às que já estão; as repetidas são atualizadas, sem duplicar.</div></div>` : ''}
 <div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('cal')}</span>Mês</div><div class="val" style="font-size:26px">${mesLabel(R.mes)}</div><small>${esc(R.periodo)}</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>${LQ ? 'Recebido pela loja' : 'Total da loja'}</div><div class="val">${brl(R.total)}</div><small>${LQ ? 'liquidado no período' : 'vendas − devoluções'}, ${R.notas.length} notas</small></div>
@@ -1250,7 +1252,44 @@ function vCompletar() {
 }
 
 /* ---------------- roteador ---------------- */
-const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, vendas: vVendas, importar: vImportar, tabela: vTabela, geral: vGeral, pagar: vPagar, pessoas: vPessoas, meu: () => vMeu(), ver: vVer };
+/* ---------------- Backup (só admin): baixa uma cópia de todos os dados ---------------- */
+const TABELAS_BACKUP = ['unidades', 'pessoas', 'meses', 'metas_loja', 'lancamentos', 'pagamentos', 'importacoes', 'vendas_notas', 'orix_vendedores', 'comissao_grupos', 'comissao_faixas', 'avisos', 'avisos_lidos', 'convites', 'envios', 'alteracoes'];
+const ultimoBackup = () => { try { return localStorage.getItem('backup-em'); } catch (e) { return null; } };
+const diasDesde = (iso) => (iso ? Math.floor((Date.now() - Date.parse(iso)) / 86400000) : null);
+function avisoBackup() { // aviso no painel do admin quando faz mais de 7 dias (ou nunca)
+  const d = diasDesde(ultimoBackup()); if (d != null && d < 7) return '';
+  return `<div class="aviso amarelo">${ic('lock')}<div style="flex:1"><b>${d == null ? 'Nenhum backup baixado neste computador.' : `Último backup há ${d} dias.`}</b> O plano gratuito do Supabase não guarda cópias: baixe um backup toda semana.</div><a class="btn sec" href="#/backup" style="min-height:38px">Fazer backup</a></div>`;
+}
+async function vBackup() {
+  const ult = ultimoBackup(), d = diasDesde(ult);
+  shell('backup', `${topo('Backup dos dados', 'Uma cópia de tudo o que está no sistema, salva no seu computador.', '', false)}
+<div class="card pad" style="display:flex;flex-direction:column;gap:14px;max-width:760px">
+<div class="aviso" style="margin:0">${ic('info')}<div>O Supabase gratuito <b>não guarda cópias</b> dos dados. Este botão baixa um arquivo com <b>tudo</b>: pessoas, metas, lançamentos, comissões, pagamentos, notas importadas, tabela de comissão, avisos e histórico. Guarde num lugar seguro (Google Drive, OneDrive, pendrive), <b>uma vez por semana</b> e sempre antes de fechar um mês.</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><small style="color:var(--suave)">Último backup neste computador</small><div style="font-size:20px;font-weight:700;color:${d == null || d >= 7 ? 'var(--alerta-fg)' : 'var(--g700)'}">${ult ? new Date(ult).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + (d ? ` · há ${d} dia${d > 1 ? 's' : ''}` : ' · hoje') : 'nunca'}</div></div>
+<button class="btn" id="bk-ok">${ic('lock', 18)} Baixar backup agora</button></div>
+<p id="bk-msg" style="margin:0;color:var(--suave);font-size:14px"></p>
+<small style="color:var(--suave)">O arquivo tem dados pessoais da equipe (e-mail, celular, nascimento) e valores de comissão: não envie para ninguém de fora. Se um dia precisar restaurar, é com este arquivo.</small></div>`);
+  document.getElementById('bk-ok').onclick = async (ev) => {
+    const bt = ev.currentTarget, msg = document.getElementById('bk-msg'); bt.disabled = true;
+    const out = { sistema: 'Rede do Campo · Comissões', gerado_em: new Date().toISOString(), gerado_por: S.me.nome, tabelas: {}, contagem: {} };
+    try {
+      for (const t of TABELAS_BACKUP) {
+        msg.textContent = `Copiando ${t}…`; let linhas = [];
+        for (let de = 0; ; de += 1000) { const pg = await q(sb.from(t).select('*').range(de, de + 999)); linhas = linhas.concat(pg); if (pg.length < 1000) break; }
+        out.tabelas[t] = linhas; out.contagem[t] = linhas.length;
+      }
+      const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `backup-rede-do-campo-${hojeISO()}.json`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      try { localStorage.setItem('backup-em', out.gerado_em); } catch (e) {}
+      const tot = Object.values(out.contagem).reduce((x, y) => x + y, 0);
+      toast(`Backup baixado: ${tot} registros.`, 4000); render();
+    } catch (err) { bt.disabled = false; msg.style.color = 'var(--alerta-fg)'; msg.textContent = 'Não foi possível fazer o backup: ' + (err.message || err); }
+  };
+}
+
+const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, vendas: vVendas, importar: vImportar, tabela: vTabela, geral: vGeral, pagar: vPagar, pessoas: vPessoas, backup: vBackup, meu: () => vMeu(), ver: vVer };
 async function render() {
   if (S.recuperando) return vLogin('recuperar');
   if (!S.session) return vLogin();
