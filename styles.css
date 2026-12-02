@@ -276,3 +276,5 @@ table.itens-nota td,table.itens-nota th{padding:5px 8px}
 #v-ok.pendente{box-shadow:0 0 0 3px var(--sol);animation:pulso 1.2s ease-in-out infinite}
 @keyframes pulso{50%{box-shadow:0 0 0 6px rgba(242,194,48,.35)}}
 @media (prefers-reduced-motion:reduce){#v-ok.pendente{animation:none}}
+tr.grp-sel td{background:#FCF3C4}
+tr[data-vg]:hover td{background:#F3F7EF}

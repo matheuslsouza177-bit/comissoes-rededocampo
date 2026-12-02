@@ -896,13 +896,15 @@ ${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>${LQ ? 'Liquidados
   };
 }
 
+const carregaScript = (src) => new Promise((ok, falha) => { if (document.querySelector(`script[src="${src}"]`) && window.XLSX) return ok();
+  const s = document.createElement('script'); s.src = src; s.onload = () => ok(); s.onerror = () => falha(new Error('sem internet para baixar o gerador de Excel')); document.head.appendChild(s); });
 /* ---------------- Aba Vendas (só admin): notas importadas, com filtros ---------------- */
 async function vVendas() {
   await D.unidades();
   const vt = S._vt === 'liquidado' ? 'liquidado' : 'faturado', LQ = vt === 'liquidado';
   const [res, imps, ps] = await Promise.all([q(sb.rpc('vendas_resumo', { p_mes: S.mes, p_tipo: vt })), q(sb.from('importacoes').select('*').eq('mes', S.mes).eq('tipo', vt).order('em', { ascending: false })), D.pessoas()]);
   const P = {}; ps.forEach((p) => (P[p.id] = p));
-  const fu = S._vu || '', fc = S._vc || '';
+  const fu = S._vu || '', fc = S._vc || '', fg = S._vt === 'liquidado' && S._vc ? S._vg || '' : '';
   const nomeV = (r) => (r.tipo === 'pessoa' && P[r.pessoa] ? P[r.pessoa].nome : r.nome);
   const chipT = (r) => (r.tipo === 'loja' ? ' <span class="chip sol">só loja</span>' : r.tipo === 'ignorar' ? ' <span class="chip cinza">não conta</span>' : '');
   const lin = res.filter((r) => (!fu || r.unidade === fu) && (!fc || r.codigo === fc));
@@ -913,10 +915,10 @@ async function vVendas() {
   let notas = [];
   if (fc) { for (let de = 0; ; de += 1000) { let qq = sb.from('vendas_notas').select('*').eq('mes', S.mes).eq('tipo', vt).eq('codigo', fc).order('data').order('nota').range(de, de + 999); if (fu) qq = qq.eq('unidade', fu);
       const pg = await q(qq); notas = notas.concat(pg); if (pg.length < 1000) break; } }
-  let prev = '';
+  let prev = '', grupoOpts = [], expoItens = null, expoGrupos = null, GNx = {};
   if (LQ && fc && notas.some((n) => n.itens_det)) {
     const [fxs, grs] = await Promise.all([q(sb.from('comissao_faixas').select('*')), q(sb.from('comissao_grupos').select('codigo,nome'))]);
-    const pct = regraComissao(fxs), GN = {}; grs.forEach((g) => (GN[g.codigo] = g.nome));
+    const pct = regraComissao(fxs), GN = GNx; grs.forEach((g) => (GN[g.codigo] = g.nome));
     const G = {}; let tot = 0, acima = { n: 0, v: 0 }, semR = { n: 0, v: 0 };
     notas.forEach((n) => { n._it = (n.itens_det || []).map(([g, pr, d, v]) => { const pc = pct(g, pr, d); const c = v * (pc || 0) / 100;
         if (pc == null) { if (pct.temRegra(g)) { acima.n++; acima.v += v; } else { semR.n++; semR.v += v; } }
@@ -926,44 +928,69 @@ async function vVendas() {
     const rp = res.find((r) => r.codigo === fc && r.tipo === 'pessoa' && r.pessoa);
     const lc = rp ? (await q(sb.from('lancamentos').select('meta,vendido,comissao,comissao_calc,ajuste_comissao,ajuste_motivo').eq('mes', S.mes).eq('pessoa', rp.pessoa)))[0] : null;
     const pcTxt = (set) => { const a = [...set].sort((x, y) => x - y); return a.length === 1 ? pctTxt(a[0]) + '%' : `${pctTxt(a[0])}% a ${pctTxt(a[a.length - 1])}%`; };
-    const grows = Object.entries(G).sort((a, b) => b[1].c - a[1].c).map(([g, x]) => `<tr><td><b>${esc(GN[g] || 'Grupo ' + g)}</b><br><small style="color:var(--suave)">${esc(g)}</small></td><td class="r">${x.n}</td><td class="r">${brl(x.v)}</td><td class="r">${pcTxt(x.pcs)}</td><td class="r verde"><b>${brl(x.c)}</b></td></tr>`).join('');
+    const ordem = Object.entries(G).sort((a, b) => b[1].c - a[1].c); // quem dá mais comissão em R$ primeiro
+    grupoOpts = ordem.map(([g]) => [g, GN[g] || 'Grupo ' + g]);
+    expoGrupos = ordem.map(([g, x]) => [GN[g] || 'Grupo ' + g, g, x.n, Math.round(x.v * 100) / 100, pcTxt(x.pcs), Math.round(x.c * 100) / 100]);
+    const grows = ordem.map(([g, x]) => `<tr data-vg="${esc(g)}" class="${fg === g ? 'grp-sel' : ''}" style="cursor:pointer" title="Ver só ${esc(GN[g] || g)}"><td><b>${esc(GN[g] || 'Grupo ' + g)}</b><br><small style="color:var(--suave)">${esc(g)}</small></td><td class="r">${x.n}</td><td class="r">${brl(x.v)}</td><td class="r">${pcTxt(x.pcs)}</td><td class="r verde"><b>${brl(x.c)}</b></td></tr>`).join('');
     const totR = Math.round(tot * 100) / 100;
     const conf = lc && lc.comissao_calc != null ? `<div class="aviso ${fu ? '' : Math.abs(totR - Number(lc.comissao_calc)) < 0.05 ? 'ok' : 'amarelo'}" style="margin:12px 0 0">${ic('check')}<div>
 ${fu ? `Esta é só a parte de ${curtoUnid(fu)}. Para comparar com o Lançar, escolha <b>Todas</b> as lojas.` : `Soma dos itens: <b>${brl(totR)}</b> · em <b>Lançar comissões</b> a Tabela dá <b>${brl(lc.comissao_calc)}</b>${Math.abs(totR - Number(lc.comissao_calc)) < 0.05 ? ' ✓ confere' : ' — diferente: importe os liquidados de novo'}.`}
 ${naoBateu(lc) ? ` <b style="color:var(--alerta-fg)">Meta não batida: a comissão paga é zero.</b>` : ''}${Number(lc.ajuste_comissao) ? ` Ajuste manual de ${brl(lc.ajuste_comissao)}${lc.ajuste_motivo ? ' (' + esc(lc.ajuste_motivo) + ')' : ''}.` : ''} Valor a pagar: <b>${brl(lc.comissao)}</b>.</div></div>` : '';
-    prev = `<div class="card" style="margin-bottom:16px"><div class="pad"><h2 style="font-size:23px">Comissão prevista pela Tabela · ${esc((codigos.find((x) => x[0] === fc) || [0, fc])[1])}</h2><small style="color:var(--suave)">Cada item recebido × % da faixa do grupo conforme o desconto. Clique em "itens" numa nota abaixo para ver item por item.</small>${conf}
+    prev = `<div class="card" style="margin-bottom:16px"><div class="pad"><div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Comissão prevista pela Tabela · ${esc((codigos.find((x) => x[0] === fc) || [0, fc])[1])}</h2><button class="btn sec" data-excel>${ic('print', 18)} Baixar Excel</button></div><small style="color:var(--suave)">Cada item recebido × % da faixa do grupo conforme o desconto. Clique num grupo para ver só ele; em "itens" numa nota para ver item por item.</small>${conf}
 ${acima.n || semR.n ? `<div class="aviso amarelo" style="margin:10px 0 0">${ic('info')}<div>${acima.n ? `<b>${acima.n} itens (${brl(acima.v)})</b> sem comissão por desconto acima do limite da faixa. ` : ''}${semR.n ? `<b>${semR.n} itens (${brl(semR.v)})</b> de grupo sem regra na Tabela.` : ''}</div></div>` : ''}</div>
 <div class="tab-wrap"><table><thead><tr><th>Grupo</th><th class="r">Itens</th><th class="r">Recebido</th><th class="r">% aplicado</th><th class="r">Comissão prevista</th></tr></thead><tbody>${grows}</tbody>
 <tfoot><tr><td>Total</td><td class="r">${Object.values(G).reduce((a, x) => a + x.n, 0)}</td><td class="r">${brl(Object.values(G).reduce((a, x) => a + x.v, 0))}</td><td></td><td class="r">${brl(totR)}</td></tr></tfoot></table></div></div>`;
   }
+  if (fg) notas = notas.filter((n) => n._it && n._it.some((x) => x.g === fg)).map((n) => ({ ...n, _it: n._it.filter((x) => x.g === fg) }));
+  if (notas.some((n) => n._it)) expoItens = notas.flatMap((n) => n._it.map((x) => [curtoUnid(n.unidade), dataBR(n.data), [n.especie, n.serie, n.nota].filter(Boolean).join(' '), n.cliente || '', x.g, GNx[x.g] || '', x.pr || '', Math.round(x.d * 100) / 100, x.v, x.pc == null ? '' : x.pc, Math.round(x.c * 100) / 100, x.pc == null ? 'sem faixa (desconto acima do limite ou grupo sem regra)' : '']));
   const itensNota = (n) => `<table class="itens-nota"><thead><tr><th>Produto</th><th>Grupo</th><th class="r">Desconto</th><th class="r">Recebido</th><th class="r">%</th><th class="r">Comissão</th></tr></thead><tbody>${n._it.map((x) => `<tr><td>${esc(x.pr || '—')}</td><td>${esc(x.g)}</td><td class="r">${pctTxt(Math.round(x.d * 100) / 100)}%</td><td class="r">${brl(x.v)}</td><td class="r">${x.pc == null ? '<span class="chip al">sem faixa</span>' : pctTxt(x.pc) + '%'}</td><td class="r">${brl(x.c)}</td></tr>`).join('')}</tbody></table>`;
   const rows = lin.map((r) => `<tr data-vc="${esc(r.codigo)}" style="cursor:pointer"><td><b>${esc(nomeV(r))}</b>${chipT(r)}<br><small style="color:var(--suave)">${esc(r.codigo)} · ${esc(r.nome)}</small></td><td>${curtoUnid(r.unidade)}</td><td class="r">${r.notas}</td><td class="r">${brl(r.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${Number(r.devolucoes) ? brl(r.devolucoes) : '—'}</td><td class="r"><b>${brl(r.liquido)}</b></td><td class="r verde">${Number(r.comissao) ? brl(r.comissao) : '—'}${LQ && r.comissao_orix != null ? `<br><small style="color:var(--suave)">Órix ${brl(r.comissao_orix)}</small>` : ''}</td></tr>`).join('');
   const mrows = lin.map((r) => `<a class="lin" data-vc="${esc(r.codigo)}" href="#/vendas" style="text-decoration:none"><div class="t"><b>${esc(nomeV(r))}</b><small>${curtoUnid(r.unidade)} · ${r.notas} notas${Number(r.devolucoes) ? ' · devol. ' + brl(r.devolucoes) : ''}</small></div><div class="v"><b>${brl(r.liquido)}</b><small>${Number(r.comissao) ? 'com. ' + brl(r.comissao) : ''}</small></div></a>`).join('');
-  const nrows = notas.map((n, i) => `<tr><td>${dataBR(n.data)}</td><td>${esc([n.especie, n.serie].filter(Boolean).join(' '))} ${esc(n.nota)}${n.devolucao ? ' <span class="chip al">devolução</span>' : ''}</td><td style="white-space:normal;min-width:180px">${esc(n.cliente || '')}</td><td>${dataBR(n.vencimento)}</td>${fu ? '' : `<td>${curtoUnid(n.unidade)}</td>`}<td class="r" style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</td><td class="r">${Number(n.comissao) ? brl(n.comissao) : '—'}</td>${n._it ? `<td><button class="btn sec" style="min-height:32px;padding:4px 10px" data-itn="${i}">${n._it.length} itens ▾</button></td>` : ''}</tr>${n._it ? `<tr id="itn-${i}" hidden><td colspan="${fu ? 7 : 8}" style="background:#FAF8F2">${itensNota(n)}</td></tr>` : ''}`).join('');
+  const nrows = notas.map((n, i) => `<tr><td>${dataBR(n.data)}</td><td>${esc([n.especie, n.serie].filter(Boolean).join(' '))} ${esc(n.nota)}${n.devolucao ? ' <span class="chip al">devolução</span>' : ''}</td><td style="white-space:normal;min-width:180px">${esc(n.cliente || '')}</td><td>${dataBR(n.vencimento)}</td>${fu ? '' : `<td>${curtoUnid(n.unidade)}</td>`}<td class="r" style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</td><td class="r">${fg && n._it ? brl(n._it.reduce((a, x) => a + x.c, 0)) : Number(n.comissao) ? brl(n.comissao) : '—'}</td>${n._it ? `<td><button class="btn sec" style="min-height:32px;padding:4px 10px" data-itn="${i}">${n._it.length} itens ▾</button></td>` : ''}</tr>${n._it ? `<tr id="itn-${i}" hidden><td colspan="${fu ? 7 : 8}" style="background:#FAF8F2">${itensNota(n)}</td></tr>` : ''}`).join('');
   const nmrows = notas.map((n) => `<div class="lin"><div class="t"><b>${esc(n.cliente || '—')}</b><small>${dataBR(n.data)} · nota ${esc(n.nota)}${n.devolucao ? ' · devolução' : ''}</small></div><div class="v"><b style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</b></div></div>`).join('');
   shell('vendas', `${topo('Vendas', 'Notas importadas do Órix. Só você vê esta tela.', `<a class="btn" href="#/importar">${ic('plus', 18)} Importar do Órix</a>`)}
 <div class="abas" role="tablist"><button role="tab" data-vt="faturado" class="${LQ ? '' : 'on'}">Faturamento (vendido)</button><button role="tab" data-vt="liquidado" class="${LQ ? 'on' : ''}">Liquidados (recebido · base da comissão)</button></div>
 <div class="grid">${S.unidades.map((u) => { const ii = impsDe(u.id), i = ii[0]; return `<div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>${esc(u.nome)}</div><div class="val">${i ? brl(totLoja(u.id)) : '—'}</div><small>${i ? `${ii.length > 1 ? ii.length + ' importações: ' : 'importado: '}${ii.slice().reverse().map((x) => esc(x.periodo || '')).join(' · ')} · última em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : (LQ ? 'liquidados ainda não importados neste mês' : 'ainda não importado neste mês')}</small></div>`; }).join('')}</div>
 <div class="card pad filtro-box${fu || fc ? ' ativo' : ''}" style="margin-bottom:16px">
-${fu || fc ? `<div class="filtro-ativo">${ic('check', 16)} Mostrando: <b>${fu ? curtoUnid(fu) : 'todas as lojas'}</b> · <b>${fc ? esc((codigos.find((x) => x[0] === fc) || [0, fc])[1]) : 'todos os vendedores'}</b></div>` : ''}
+${fu || fc ? `<div class="filtro-ativo">${ic('check', 16)} Mostrando: <b>${fu ? curtoUnid(fu) : 'todas as lojas'}</b> · <b>${fc ? esc((codigos.find((x) => x[0] === fc) || [0, fc])[1]) : 'todos os vendedores'}</b>${fg ? ` · <b>${esc(GNx[fg] || fg)}</b>` : ''}</div>` : ''}
 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
 <label class="campo" style="flex:1 1 180px">Loja<select class="inp" id="v-u"><option value="">Todas</option>${S.unidades.map((u) => `<option value="${u.id}" ${fu === u.id ? 'selected' : ''}>${curtoUnid(u.id)}</option>`).join('')}</select></label>
 <label class="campo" style="flex:2 1 240px">Vendedor<select class="inp" id="v-c"><option value="">Todos</option>${codigos.map(([c, n]) => `<option value="${esc(c)}" ${fc === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
-<button class="btn" id="v-ok">${ic('check', 18)} Aplicar filtro</button>${fu || fc ? '<button class="btn sec" id="v-limpa">Limpar filtros</button>' : ''}</div></div>
-${res.length ? `<div class="card" style="margin-bottom:16px"><div class="pad"><h2 style="font-size:23px">Por vendedor</h2><small style="color:var(--suave)">Clique num vendedor para ver as notas.</small></div>
+${grupoOpts.length ? `<label class="campo" style="flex:2 1 220px">Grupo de produto<select class="inp" id="v-g"><option value="">Todos os grupos</option>${grupoOpts.map(([g, n]) => `<option value="${esc(g)}" ${fg === g ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}<button class="btn" id="v-ok">${ic('check', 18)} Aplicar filtro</button>${fu || fc ? '<button class="btn sec" id="v-limpa">Limpar filtros</button>' : ''}</div></div>
+${res.length ? `<div class="card" style="margin-bottom:16px"><div class="pad" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><div><h2 style="font-size:23px">Por vendedor</h2><small style="color:var(--suave)">Clique num vendedor para ver as notas.</small></div>${fc ? '' : `<button class="btn sec" data-excel>${ic('print', 18)} Baixar Excel</button>`}</div>
 <div class="desk tab-wrap"><table><thead><tr><th>Vendedor</th><th>Loja</th><th class="r">Notas</th><th class="r">Vendas</th><th class="r">Devoluções</th><th class="r">${LQ ? 'Recebido' : 'Vendido'}</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody>
 <tfoot><tr><td>Total</td><td></td><td class="r">${T.n}</td><td class="r">${brl(T.v)}</td><td class="r">${brl(T.d)}</td><td class="r">${brl(T.l)}</td><td class="r">${brl(T.c)}</td></tr></tfoot></table></div>
 <div class="mob">${mrows}<div class="lin" style="background:#F3F7EF;font-weight:700;color:var(--g900)"><div class="t">Total · ${T.n} notas</div><div class="v">${brl(T.l)}</div></div></div></div>` : `<div class="card vazio">${LQ ? 'Nenhum liquidado importado' : 'Nada importado'} em ${mesLabel(S.mes)}. Clique em <b>Importar do Órix</b>.</div>`}
-${prev}${fc ? `<div class="card"><div class="pad"><h2 style="font-size:23px">Notas · ${esc((codigos.find((x) => x[0] === fc) || [0, fc])[1])}</h2><small style="color:var(--suave)">${notas.length} notas</small></div>
-<div class="desk tab-wrap"><table><thead><tr><th>Data</th><th>Nota</th><th>Cliente</th><th>Vencimento</th>${fu ? '' : '<th>Loja</th>'}<th class="r">Valor</th><th class="r">Comissão</th>${notas.some((n) => n._it) ? '<th></th>' : ''}</tr></thead><tbody>${nrows}</tbody></table></div><div class="mob">${nmrows}</div></div>` : ''}`);
+${prev}${fc ? `<div class="card"><div class="pad"><h2 style="font-size:23px">Notas · ${esc((codigos.find((x) => x[0] === fc) || [0, fc])[1])}${fg ? ' · ' + esc(GNx[fg] || fg) : ''}</h2><small style="color:var(--suave)">${notas.length} notas${fg ? ' com itens deste grupo (a comissão mostrada é só a deste grupo)' : ''}</small></div>
+<div class="desk tab-wrap"><table><thead><tr><th>Data</th><th>Nota</th><th>Cliente</th><th>Vencimento</th>${fu ? '' : '<th>Loja</th>'}<th class="r">Valor</th><th class="r">${fg ? 'Comissão (grupo)' : 'Comissão'}</th>${notas.some((n) => n._it) ? '<th></th>' : ''}</tr></thead><tbody>${nrows}</tbody></table></div><div class="mob">${nmrows}</div></div>` : ''}`);
   ligaMes();
   // filtro só muda a tela ao clicar em "Aplicar filtro"; o botão avisa quando há escolha ainda não aplicada
   const vu = document.getElementById('v-u'), vc = document.getElementById('v-c'), vok = document.getElementById('v-ok');
-  const pend = () => vok.classList.toggle('pendente', vu.value !== fu || vc.value !== fc);
-  vu.onchange = pend; vc.onchange = pend;
-  vok.onclick = () => { S._vu = vu.value; S._vc = vc.value; render(); };
-  const lp = document.getElementById('v-limpa'); if (lp) lp.onclick = () => { S._vu = ''; S._vc = ''; render(); };
-  $app.querySelectorAll('[data-vc]').forEach((el) => (el.onclick = (e) => { e.preventDefault(); S._vc = el.dataset.vc; render(); }));
+  const vg = document.getElementById('v-g');
+  const pend = () => vok.classList.toggle('pendente', vu.value !== fu || vc.value !== fc || (vg && vg.value !== fg));
+  vu.onchange = pend; vc.onchange = pend; if (vg) vg.onchange = pend;
+  vok.onclick = () => { S._vg = vc.value === fc && vg ? vg.value : ''; S._vu = vu.value; S._vc = vc.value; render(); };
+  $app.querySelectorAll('[data-vg]').forEach((tr) => (tr.onclick = () => { S._vg = S._vg === tr.dataset.vg ? '' : tr.dataset.vg; render(); }));
+  $app.querySelectorAll('[data-excel]').forEach((b) => (b.onclick = async () => {
+    b.disabled = true; const t0 = b.innerHTML; b.textContent = 'Gerando…';
+    try {
+      await carregaScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+      const X = window.XLSX, wb = X.utils.book_new(), quem = fc ? (codigos.find((x) => x[0] === fc) || [0, fc])[1] : 'todos';
+      const cab = [[`Rede do Campo · ${LQ ? 'Liquidados' : 'Faturamento'} · ${mesLabel(S.mes)}`], [`Loja: ${fu ? curtoUnid(fu) : 'todas'} · Vendedor: ${quem}${fg ? ' · Grupo: ' + (GNx[fg] || fg) : ''}`], []];
+      const ws = (linhas, larg) => { const w = X.utils.aoa_to_sheet(linhas); w['!cols'] = larg.map((wch) => ({ wch })); return w; };
+      if (fc && expoGrupos) {
+        X.utils.book_append_sheet(wb, ws(cab.concat([['Grupo', 'Código', 'Itens', 'Recebido', '% aplicado', 'Comissão prevista']], expoGrupos), [28, 8, 7, 14, 14, 16]), 'Resumo por grupo');
+        X.utils.book_append_sheet(wb, ws(cab.concat([['Loja', 'Data', 'Nota', 'Cliente', 'Grupo', 'Nome do grupo', 'Produto', 'Desconto %', 'Recebido', '% Tabela', 'Comissão prevista', 'Observação']], expoItens || []), [11, 11, 18, 34, 7, 22, 9, 10, 12, 9, 15, 40]), 'Itens');
+      } else {
+        X.utils.book_append_sheet(wb, ws(cab.concat([['Vendedor', 'Código Órix', 'Loja', 'Notas', 'Vendas', 'Devoluções', LQ ? 'Recebido' : 'Vendido', 'Comissão', 'Comissão Órix']],
+          lin.map((r) => [nomeV(r), r.codigo, curtoUnid(r.unidade), Number(r.notas), Number(r.vendas), Number(r.devolucoes), Number(r.liquido), Number(r.comissao), r.comissao_orix != null ? Number(r.comissao_orix) : ''])), [24, 11, 11, 7, 14, 12, 14, 12, 13]), 'Por vendedor');
+      }
+      const slug = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+      X.writeFile(wb, `${LQ ? 'liquidados' : 'faturamento'}-${S.mes.slice(0, 7)}-${slug(quem)}${fg ? '-' + slug(GNx[fg] || fg) : ''}.xlsx`);
+    } catch (err) { toast('Não foi possível gerar o Excel: ' + (err.message || err), 5000); }
+    b.disabled = false; b.innerHTML = t0; }));
+  const lp = document.getElementById('v-limpa'); if (lp) lp.onclick = () => { S._vu = ''; S._vc = ''; S._vg = ''; render(); };
+  $app.querySelectorAll('[data-vc]').forEach((el) => (el.onclick = (e) => { e.preventDefault(); S._vc = el.dataset.vc; S._vg = ''; render(); }));
   $app.querySelectorAll('[data-itn]').forEach((b) => (b.onclick = () => { const tr = document.getElementById('itn-' + b.dataset.itn); tr.hidden = !tr.hidden; b.textContent = b.textContent.replace(/[▾▴]/, tr.hidden ? '▾' : '▴'); }));
   $app.querySelectorAll('[data-vt]').forEach((b) => (b.onclick = () => { S._vt = b.dataset.vt; S._vc = ''; render(); }));
 }
