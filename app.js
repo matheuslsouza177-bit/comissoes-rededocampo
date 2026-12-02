@@ -266,6 +266,7 @@ async function vLancar() {
   const lista = d.porUnid[aba];
   const linhas = lista.map((p) => { const l = d.L[p.id] || {}; const md = d.med[p.id]; const sc = !comissionado(p);
     const dica = (sc ? 'vende, mas não é comissionado · conta só no total da loja' : md ? `média ${md.meses === 1 ? 'de 1 mês' : md.meses + ' meses'}: ${brl(md.media)}` : 'sem histórico') + (l.liquidado != null ? ` · recebido ${brl(l.liquidado)}` : '') + (!sc && l.comissao_orix != null ? ` · Órix calculou ${brl(l.comissao_orix)}` : '')
+      + (!sc && naoBateu(l) ? ` · <b style="color:var(--alerta-fg)">meta não batida: sem comissão (pela Tabela seria ${brl(l.comissao_calc)})</b>` : '')
       + (!sc && Number(l.ajuste_comissao) ? ` · <b style="color:var(--madeira)">Tabela ${brl(l.comissao_calc)} ${Number(l.ajuste_comissao) > 0 ? '+' : '−'} ajuste ${brl(Math.abs(l.ajuste_comissao))}${l.ajuste_motivo ? ' (' + esc(l.ajuste_motivo) + ')' : ''}</b>` : '');
     const semCampo = (cls, rot) => `<div class="${cls}" style="text-align:right;color:var(--suave)"><span class="mob" style="font-size:13px;font-weight:600;color:var(--madeira);text-align:left">${rot}</span>—</div>`;
     return `<div class="ll" data-p="${p.id}"${sc ? ' data-sc' : ''}><div class="nome"><b>${esc(p.nome)}</b>${sc ? ' ' + chipSemCom : ''}<small>${dica}</small></div>
@@ -273,7 +274,7 @@ ${sc ? semCampo('meta-c', 'Meta do mês') : `<label class="meta-c"><span>Meta do
 <label class="vend-c"><span>Total vendido</span><input class="inp num" inputmode="decimal" data-f="vendido" value="${num2(l.vendido)}" placeholder="0,00" ${dis} aria-label="Vendido por ${esc(p.nome)}"></label>
 ${sc ? semCampo('com-c', 'Comissão') : `<label class="com-c"><span>Comissão</span><input class="inp num" inputmode="decimal" data-f="comissao" value="${num2(l.comissao)}" placeholder="0,00" ${dis} aria-label="Comissão de ${esc(p.nome)}"></label>`}
 <div class="pc c" data-pc>${sc ? '' : chipPct(pctN(l.vendido, l.meta))}</div></div>`; }).join('');
-  shell('lancar', `${topo('Lançar comissões', 'A comissão é só sobre o liquidado (recebido no mês), calculada pela Tabela de comissão ao importar os liquidados. Se corrigir um valor aqui, a diferença vira um ajuste que não some ao importar de novo.')}
+  shell('lancar', `${topo('Lançar comissões', 'A comissão é só sobre o liquidado (recebido no mês), calculada pela Tabela de comissão ao importar os liquidados, e só é paga se o vendedor bater a meta do mês. Se corrigir um valor aqui, a diferença vira um ajuste que não some ao importar de novo.')}
 ${fechado ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(S.mes)} está fechado.</b> Para corrigir, reabra o mês em <a href="#/fechamento">Relatórios e fechamento</a>.</div></div>` : ''}
 ${Object.keys(d.IMP).length ? `<div class="aviso">${ic('info')}<div><b>Vendido importado do Órix:</b> ${Object.values(d.IMP).map((i) => `${curtoUnid(i.unidade)} (${esc(i.periodo || '')}, em ${new Date(i.em).toLocaleDateString('pt-BR')})`).join(' · ')}. Se importar de novo, o vendido é recalculado. <a href="#/vendas">Ver as notas</a></div></div>` : ''}
 <div class="abas" role="tablist">${S.unidades.map((u) => `<button role="tab" data-aba="${u.id}" class="${u.id === aba ? 'on' : ''}">${curtoUnid(u.id)} · ${d.porUnid[u.id].length}</button>`).join('')}</div>
@@ -300,9 +301,9 @@ ${lista.length ? `<div class="card ll-box"><div class="ll-cab"><div>Vendedor</di
     // comissão diferente da Tabela = ajuste manual: fica guardado mesmo importando de novo
     for (const o of ups) { const l = d.L[o.pessoa]; if (!l || l.comissao_calc == null || o.comissao == null) continue;
       if (Math.abs(Number(o.comissao) - Number(l.comissao || 0)) < 0.005) continue;
-      const dif = Math.round((o.comissao - l.comissao_calc) * 100) / 100; if (!dif) continue;
+      const base = naoBateu(l) ? 0 : Number(l.comissao_calc); const dif = Math.round((o.comissao - base) * 100) / 100; if (!dif) continue;
       const nome = (d.pessoas.find((p) => p.id === o.pessoa) || {}).nome || '';
-      const mot = window.prompt(`Ajuste na comissão de ${nome}: ${dif > 0 ? '+' : '−'}${brl(Math.abs(dif))} em relação à Tabela (${brl(l.comissao_calc)}).\n\nEsse ajuste fica guardado mesmo se você importar os liquidados de novo.\nMotivo (opcional):`, l.ajuste_motivo || '');
+      const mot = window.prompt(`Ajuste na comissão de ${nome}: ${dif > 0 ? '+' : '−'}${brl(Math.abs(dif))} em relação ao calculado (${brl(base)}${naoBateu(l) ? ', zerado porque não bateu a meta' : ''}).\n\nEsse ajuste fica guardado mesmo se você importar os liquidados de novo.\nMotivo (opcional):`, l.ajuste_motivo || '');
       if (mot === null) return; o.ajuste_motivo = mot.trim() || null; }
     bt.disabled = true;
     try {
@@ -632,7 +633,7 @@ async function vMeu(alvo) {
     html += l && l.vendido != null ? `<div class="hero"><small>Vendido no mês</small><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px"><span class="big">${brl(l.vendido)}</span><span style="color:#CFE3CF">de ${l.meta != null ? brl(l.meta) : '—'}</span></div><div class="barra"><i style="width:${Math.min(100, p || 0)}%"></i></div>
 <div style="display:flex;justify-content:space-between;margin-top:8px;color:#CFE3CF;font-size:14px"><span>${p != null && p >= 100 ? 'Meta batida!' : p != null ? 'Faltam ' + brl(Math.max(0, l.meta - l.vendido)) : ''}</span><b style="color:var(--sol)">${p != null ? Math.round(p) + '%' : ''}</b></div></div>`
       : `<div class="card vazio" style="margin-bottom:16px">Os números de ${mesLabel(S.mes)} ${mesOculto ? 'ainda estão em conferência e serão liberados em breve' : 'ainda não foram lançados'}.</div>`;
-    html += `<div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Minha comissão</div><div class="val" style="color:var(--g700)">${l && l.comissao != null ? brl(l.comissao) : '—'}</div><small>${l && l.liquidado != null ? 'Sobre ' + brl(l.liquidado) + ' recebidos no mês · ' : ''}${fechado ? 'Mês fechado · pagamento até ' + dataBR(m.prazo || quintoDiaUtil(S.mes)) : 'Em conferência: pode mudar até o fechamento'}</small></div>
+    html += `<div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Minha comissão</div><div class="val" style="color:var(--g700)">${l && l.comissao != null ? brl(l.comissao) : '—'}</div><small>${naoBateu(l) ? '<b style="color:var(--alerta-fg)">Meta não batida: sem comissão neste mês.</b> ' : ''}${l && l.liquidado != null ? 'Sobre ' + brl(l.liquidado) + ' recebidos no mês · ' : ''}${fechado ? 'Mês fechado · pagamento até ' + dataBR(m.prazo || quintoDiaUtil(S.mes)) : 'Em conferência: pode mudar até o fechamento'}</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>Média dos últimos meses</div><div class="val">${med ? brl(med.media) : '—'}</div><small>${med ? (med.meses < 3 ? (med.meses === 1 ? 'com 1 mês de histórico' : 'com ' + med.meses + ' meses de histórico') : 'últimos 3 meses') : 'ainda sem histórico'}</small></div></div>`;
     const rows = hist.map((x) => `<tr><td><b>${mesCurto(x.mes)}</b></td><td class="r">${x.meta != null ? brl(x.meta) : '—'}</td><td class="r">${x.vendido != null ? brl(x.vendido) : '—'}</td><td class="c">${chipPct(pctN(x.vendido, x.meta))}</td><td class="r verde">${x.comissao != null ? brl(x.comissao) : '—'}</td></tr>`).join('');
     const mrows = hist.map((x) => `<div class="lin"><div class="t"><b>${mesCurto(x.mes)}</b><small>Vendido ${x.vendido != null ? brl(x.vendido) : '—'}</small></div><div class="v"><b>${x.comissao != null ? brl(x.comissao) : '—'}</b>${chipPct(pctN(x.vendido, x.meta))}</div></div>`).join('');
@@ -772,6 +773,8 @@ async function lerXlsx(file) {
     linhas.push(o); }
   return linhas;
 }
+/* Sem meta batida (faturado < meta do mês), sem comissão — a regra vale no banco; aqui só para explicar nas telas */
+const naoBateu = (l) => !!l && l.comissao_calc != null && l.meta != null && Number(l.vendido || 0) < Number(l.meta);
 /* Comissão pela TABELA do sistema: % da faixa do grupo do produto conforme o desconto do item.
    Regra específica do produto vale primeiro; grupo sem regra própria usa a REGRA GERAL (00000).
    Desconto negativo (vendido acima da tabela) conta como "sem desconto". Desconto acima da última faixa = sem comissão
@@ -812,11 +815,12 @@ function lerOrix(linhas, liq = false, faixas = null) {
   for (const l of itens) {
     const cod = String(g(l, 'Vendedor /RTV')).trim(), valor = num(g(l, liq ? COL_REC : 'Total Item')), dev = /^E/i.test(String(g(l, 'Operação') || '')) || valor < 0;
     const k = [cod, g(l, 'Esp.') || '', g(l, 'Ser.') || '', g(l, 'Nota'), dev ? 'D' : 'V'].join('|');
-    const n = notas[k] || (notas[k] = { codigo: cod, especie: g(l, 'Esp.') || null, serie: g(l, 'Ser.') || null, nota: String(g(l, 'Nota')).trim(), data: data(g(l, 'Data')), vencimento: data(g(l, 'Vencimento')), cliente: String(g(l, 'Cliente') || '').trim() || null, valor: 0, devolucao: dev, comissao: 0, comissao_orix: 0, itens: 0 });
+    const n = notas[k] || (notas[k] = { codigo: cod, especie: g(l, 'Esp.') || null, serie: g(l, 'Ser.') || null, nota: String(g(l, 'Nota')).trim(), data: data(g(l, 'Data')), vencimento: data(g(l, 'Vencimento')), cliente: String(g(l, 'Cliente') || '').trim() || null, valor: 0, devolucao: dev, comissao: 0, comissao_orix: 0, itens: 0, ...(liq ? { det: [] } : {}) });
     const cOrix = num(g(l, 'Vlr.Comissão')); let cItem = cOrix;
     if (liq) { const pc = pctDe(String(g(l, 'Grp.Produto') || '').trim(), g(l, 'Cód. Prod.'), num(g(l, '% Faixa')));
       if (pc == null) { const gr = String(g(l, 'Grp.Produto') || '').trim(); if (pctDe.temRegra(gr)) acimaLimite++; else { semRegra++; semRegraValor += valor; gruposSemRegra.add(gr + (g(l, 'Descrição Grupo de Produtos') ? ' ' + g(l, 'Descrição Grupo de Produtos') : '')); } } cItem = (dev ? -Math.abs(valor) : valor) * (pc || 0) / 100; }
     n.valor += dev ? -Math.abs(valor) : valor; n.comissao += cItem; n.comissao_orix += cOrix; n.itens++;
+    if (liq) n.det.push([String(g(l, 'Grp.Produto') || '').trim(), String(g(l, 'Cód. Prod.') || '').trim(), Math.round(num(g(l, '% Faixa')) * 10000) / 10000, Math.round((dev ? -Math.abs(valor) : valor) * 100) / 100]);
     const v = vend[cod] || (vend[cod] = { codigo: cod, nome: String(g(l, 'Nome Vendedor /RTV') || cod).trim(), vendas: 0, devol: 0, comissao: 0, comissao_orix: 0, notas: new Set() });
     if (dev) v.devol += -Math.abs(valor); else { v.vendas += valor; v.notas.add(k); } v.comissao += cItem; v.comissao_orix += cOrix;
   }
@@ -974,7 +978,7 @@ ${al.length ? `<div class="tc-al">${al.map((x) => `<div>⚠ ${esc(x[1])}</div>`)
 ${g.obs ? `<div class="tc-obs">📝 ${esc(g.obs)}</div>` : ''}
 <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn sec" data-ed-g="${g.codigo}" style="min-height:38px">${ic('edit', 16)} Editar</button></div></div></div>`; };
   const ordem = grupos.slice().sort((a, b) => (a.codigo === '00000') - (b.codigo === '00000') || maxG(b.codigo) - maxG(a.codigo) || a.nome.localeCompare(b.nome));
-  shell('tabela', `${topo('Tabela de comissão', 'Percentual do vendedor por grupo de produto, conforme o desconto dado. É esta tabela que calcula a comissão: depois de mudar, importe os liquidados do mês de novo para recalcular.', `<label class="btn sec" style="cursor:pointer">${ic('plus', 18)} Importar tabela do Órix<input type="file" id="tc-arq" accept=".xlsx" hidden></label>`, false)}
+  shell('tabela', `${topo('Tabela de comissão', 'Percentual do vendedor por grupo de produto, conforme o desconto dado. É esta tabela que calcula a comissão: ao salvar uma mudança, a comissão dos meses em aberto é recalculada na hora (mês fechado não muda).', `<label class="btn sec" style="cursor:pointer">${ic('plus', 18)} Importar tabela do Órix<input type="file" id="tc-arq" accept=".xlsx" hidden></label>`, false)}
 ${!faixas.length ? `<div class="card vazio">A tabela ainda está vazia. Clique em <b>Importar tabela do Órix</b> e escolha a planilha da tabela de comissão.</div>` : `
 <div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>Grupos com regra</div><div class="val">${comRegra.length}</div><small>${semRegra.length} sem regra própria</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('chart')}</span>Faixas</div><div class="val">${faixas.length}</div><small>regras de desconto cadastradas</small></div>
@@ -997,7 +1001,8 @@ ${!faixas.length ? `<div class="card vazio">A tabela ainda está vazia. Clique e
         fs.push({ grupo: c || '00000', subgrupo: sub.startsWith('00000') ? '' : sub, produto: prod.startsWith('00000') ? '' : prod, tipo: l[H['Margem /Desconto']] === 'M' ? 'M' : 'D', de: parseFloat(l[H['Inicio da Faixa']]) || 0, ate: parseFloat(l[H['Final da Faixa']]) || 0, pct: parseFloat(l[H['% Vendedor RTV']]) || 0 }); });
       if (!confirm(`Importar ${fs.length} faixas de ${Object.keys(gs).length} grupos?\n\nIsso SUBSTITUI todas as faixas da tabela atual (as anotações dos grupos ficam).`)) return;
       const n = await q(sb.rpc('importar_tabela_comissao', { p_grupos: Object.entries(gs).map(([codigo, nome]) => ({ codigo, nome })), p_faixas: fs }));
-      toast(`${n} faixas importadas.`); render();
+      const m = await q(sb.rpc('recalcular_comissoes')).catch(() => 0);
+      toast(`${n} faixas importadas.${m ? ' Comissões dos meses em aberto recalculadas.' : ''}`, 4000); render();
     } catch (e) { toast(e.message || String(e), 6000); } };
 }
 function editarGrupoTabela(g, fxs) {
@@ -1037,7 +1042,9 @@ function editarGrupoTabela(g, fxs) {
       for (const n of upd) await q(sb.from('comissao_faixas').update({ desconto_de: n.desconto_de, desconto_ate: n.desconto_ate, pct: n.pct }).eq('id', n.id));
       if (ins.length) await q(sb.from('comissao_faixas').insert(ins));
       if ((g.obs || null) !== obs) await q(sb.from('comissao_grupos').update({ obs }).eq('codigo', g.codigo));
-      w.remove(); toast(del.length + upd.length + ins.length || obs !== (g.obs || null) ? 'Tabela atualizada.' : 'Nada mudou.'); render();
+      const mudouFaixa = del.length + upd.length + ins.length > 0;
+      const m = mudouFaixa ? await q(sb.rpc('recalcular_comissoes')).catch(() => 0) : 0;
+      w.remove(); toast(mudouFaixa || obs !== (g.obs || null) ? `Tabela atualizada.${m ? ' Comissões dos meses em aberto recalculadas.' : ''}` : 'Nada mudou.', 4000); render();
     } catch (err) { erro(err); bt.disabled = false; }
   };
 }
