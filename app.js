@@ -117,8 +117,7 @@ function travaLeitura() {
   trava(); setTimeout(trava, 0); // telas que montam pedaços logo depois
   $app.querySelectorAll('main a[href="#/importar"]').forEach((a) => a.remove());
 }
-// perfil somente leitura (Jayme): abre direto nas vendas por forma de pagamento, mais visual
-function rotaPadrao() { const m = menu(); if (S.me && S.me.soLeitura) return 'vendas'; return m.length ? m[0][0] : 'sem-acesso'; }
+function rotaPadrao() { const m = menu(); return m.length ? m[0][0] : 'sem-acesso'; }
 function shell(rota, html) {
   const it = menu(); const me = S.me; const ini = esc((me.nome || '?').trim().slice(0, 1).toUpperCase());
   const papel = me.soLeitura ? 'Administrador · leitura' : me.is_admin ? 'Administrador' : me.is_financeiro ? 'Financeiro' : me.is_vendedor ? 'Vendedor' : 'Colaborador';
@@ -235,8 +234,26 @@ async function carregarMes(mes, comHist = true) {
   return { pessoas, L, m, ML, geral, vend, porUnid, tot, med: medias(hist, mes), R, IMP, vendLoja };
 }
 
+// Painel do somente leitura (Jayme): quanto entrou no dia, por forma de pagamento (último dia importado do mês)
+async function cardFormasDia() {
+  let rs = [];
+  for (let de = 0; ; de += 1000) { const pg = await q(sb.from('vendas_pagto').select('data,forma,valor').eq('mes', S.mes).range(de, de + 999)).catch(() => []); rs = rs.concat(pg); if (pg.length < 1000) break; }
+  if (!rs.length) return `<div class="card pad" style="margin-bottom:16px"><h2 style="font-size:22px">Vendas do dia por forma de pagamento</h2><p style="color:var(--suave);margin-top:6px">Ainda não há formas de pagamento importadas em ${mesLabel(S.mes)}.</p></div>`;
+  const dia = rs.map((x) => x.data).sort().pop(), hoje = hojeISO(), ontem = addDiaISO(hoje, -1);
+  const SER = FORMAS.map(([n, cor]) => [n, cor]); const T = {}, Q = {}, M = {}; let tot = 0, totM = 0;
+  rs.forEach((x) => { const v = Number(x.valor); M[x.forma] = (M[x.forma] || 0) + v; totM += v; if (x.data === dia) { T[x.forma] = (T[x.forma] || 0) + v; Q[x.forma] = (Q[x.forma] || 0) + 1; tot += v; } });
+  const extras = Object.keys(T).filter((f) => !SER.some(([n]) => n === f)).map((f) => [f, '#8A8176']); const ser = SER.concat(extras).filter(([k]) => T[k]);
+  const pc = (v) => (tot ? Math.round((v / tot) * 100) : 0), max = Math.max(...ser.map(([k]) => T[k]));
+  const rot = dia === hoje ? 'Hoje' : dia === ontem ? 'Ontem' : 'Dia ' + dataBR(dia).slice(0, 5);
+  return `<div class="card pad" style="margin-bottom:16px"><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:baseline">
+<h2 style="font-size:23px">${rot} · vendas por forma de pagamento</h2><div><span style="font-family:'Barlow Condensed';font-size:32px;font-weight:700;color:var(--madeira)">${brl(tot)}</span></div></div>
+<small style="color:var(--suave)">${dataBR(dia)}${dia !== hoje ? ' (último dia importado)' : ''} · no mês até agora: <b>${brl(totM)}</b></small>
+<div class="seg-alta">${ser.map(([k, cor]) => `<div style="flex:${T[k]};background:${cor}" data-tip="${esc(k)}: ${brl(T[k])}">${pc(T[k]) >= 7 ? `<span>${pc(T[k])}%</span>` : ''}</div>`).join('')}</div>
+<div class="fp-lista">${ser.sort((a, b) => T[b[0]] - T[a[0]]).map(([k, cor]) => `<div class="fp-l"><span class="fp-n"><i style="background:${cor}"></i>${esc(k)}</span><span class="fp-b"><i style="width:${Math.max(1, (T[k] / max) * 100)}%;background:${cor}"></i></span><b>${brl(T[k])}</b><small>${pc(T[k])}% · ${Q[k]} nota${Q[k] > 1 ? 's' : ''}</small></div>`).join('')}</div>
+<div style="margin-top:10px"><a href="#/vendas" data-ir-formas style="font-weight:600;color:var(--g700)">Ver detalhes por dia, mês e vendedor →</a></div></div>`;
+}
 async function vPainel() {
-  const [d, fa] = await Promise.all([carregarMes(S.mes), faixaAvisos(S.me)]);
+  const [d, fa, formasDia] = await Promise.all([carregarMes(S.mes), faixaAvisos(S.me), S.me.soLeitura || /[?&]jayme=1/.test(location.search) ? cardFormasDia() : '']); // ?jayme=1: prévia do painel do Jayme para o admin
   const T = d.tot(d.vend); const G = d.geral.reduce((a, g) => a + Number(g.valor), 0);
   const lanc = d.vend.filter((p) => comissionado(p) && d.L[p.id] && d.L[p.id].vendido != null); // ranking: só comissionados
   const acima = lanc.filter((p) => Number(d.L[p.id].vendido) >= Number(d.L[p.id].meta || Infinity)).length;
@@ -261,11 +278,12 @@ async function vPainel() {
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Comissões do mês</div><div class="val">${brl(T.com + G)}</div><small>Vendas ${brl(T.com)} + geral ${brl(G)}</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('target')}</span>Acima da meta</div><div class="val">${acima} de ${lanc.length}</div><small>vendedores lançados</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('lock')}</span>Status do mês</div><div class="val" style="font-size:26px">${d.m.status === 'fechado' ? 'Fechado' : 'Em aberto'}</div><small>${d.m.status === 'fechado' ? 'Pagamento até ' + dataBR(d.m.prazo) : 'Falta conferir e fechar'}</small></div></div>
-<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))">${unid}</div>
+${formasDia}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))">${unid}</div>
 ${falta.length ? `<div class="aviso laranja">${ic('info')}<div><b>Falta lançar ${falta.length} vendedor(es):</b> ${falta.map((p) => esc(p.nome)).join(', ')}. <a href="#/lancar">Lançar agora</a></div></div>` : ''}
 ${avisoBackup()}${cardProxAniversarios()}${topHTML}<div class="card"><div class="pad" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h2 style="font-size:23px">Ranking do mês</h2><div class="abas" role="tablist" style="margin:0"><button role="tab" data-rk="vend" class="${porPct ? '' : 'on'}">Mais vendeu</button><button role="tab" data-rk="pct" class="${porPct ? 'on' : ''}">% da meta</button></div><a href="#/fechamento">Relatório completo</a></div>
 ${rank.length ? `<div class="desk tab-wrap"><table><thead><tr><th>#</th><th>Vendedor</th><th>Unidade</th><th class="r">Meta</th><th class="r">Vendido</th><th class="c">%</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mob">${mrows}</div>` : '<div class="vazio">Nenhum lançamento neste mês ainda.</div>'}</div>`);
   ligaMes(); fa.ligar();
+  $app.querySelectorAll('[data-ir-formas]').forEach((a) => (a.onclick = () => { S._vt = 'pagto'; S._vd = ''; S._vf = ''; }));
   $app.querySelectorAll('[data-rk]').forEach((b) => (b.onclick = () => { S._rk = b.dataset.rk; render(); }));
 }
 
