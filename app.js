@@ -602,6 +602,9 @@ async function vPagar() {
   const itens = [];
   lanc.filter((l) => Number(l.comissao) > 0 && P[l.pessoa] && comissionado(P[l.pessoa])).forEach((l) => itens.push({ pessoa: l.pessoa, nome: P[l.pessoa].nome, unid: P[l.pessoa].unidade, tipo: 'venda', desc: 'Vendas', valor: Number(l.comissao) }));
   geral.filter((g) => Number(g.valor) > 0).forEach((g) => itens.push({ pessoa: g.pessoa, nome: g.nome, unid: g.base, tipo: 'geral', desc: 'Comissão geral · ' + String(g.pct).replace('.', ',') + '%', valor: Number(g.valor) }));
+  // financeiro: no começo do mês abre direto no último mês fechado (o que tem para pagar)
+  if (!S.me.is_admin && m.status !== 'fechado' && !S._pagarAuto) { S._pagarAuto = true;
+    const ant = await D.mes(addMes(S.mes, -1)); if (ant.status === 'fechado') { S.mes = addMes(S.mes, -1); return vPagar(); } }
   const fechado = m.status === 'fechado'; const total = itens.reduce((a, x) => a + x.valor, 0);
   const pagos = itens.filter((x) => PG[x.pessoa + ':' + x.tipo] && PG[x.pessoa + ':' + x.tipo].pago).length;
   const podeVer = fechado || S.me.is_admin;
