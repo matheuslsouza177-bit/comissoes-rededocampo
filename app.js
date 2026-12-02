@@ -596,12 +596,10 @@ ${tabelaGeral(geral) || '<div class="card vazio">Nenhum colaborador com comissã
 
 async function vPagar() {
   await D.unidades();
-  const [pessoas, lanc, m, geral, pags, fa] = await Promise.all([D.pessoas(), D.lanc(S.mes), D.mes(S.mes), D.geral(S.mes), D.pagamentos(S.mes), S.me.is_admin ? { html: '', ligar() {} } : faixaAvisos(S.me)]);
-  const P = {}; pessoas.forEach((p) => (P[p.id] = p));
+  // só nome, loja e valor a pagar (o financeiro não lê cadastro nem metas da equipe)
+  const [pg, m, pags, fa] = await Promise.all([q(sb.rpc('pagar_mes', { p_mes: S.mes })), D.mes(S.mes), D.pagamentos(S.mes), S.me.is_admin ? { html: '', ligar() {} } : faixaAvisos(S.me)]);
   const PG = {}; pags.forEach((x) => (PG[x.pessoa + ':' + x.tipo] = x));
-  const itens = [];
-  lanc.filter((l) => Number(l.comissao) > 0 && P[l.pessoa] && comissionado(P[l.pessoa])).forEach((l) => itens.push({ pessoa: l.pessoa, nome: P[l.pessoa].nome, unid: P[l.pessoa].unidade, tipo: 'venda', desc: 'Vendas', valor: Number(l.comissao) }));
-  geral.filter((g) => Number(g.valor) > 0).forEach((g) => itens.push({ pessoa: g.pessoa, nome: g.nome, unid: g.base, tipo: 'geral', desc: 'Comissão geral · ' + String(g.pct).replace('.', ',') + '%', valor: Number(g.valor) }));
+  const itens = pg.map((x) => ({ pessoa: x.pessoa, nome: x.nome, unid: x.unidade, tipo: x.tipo, desc: x.descricao, valor: Number(x.valor) }));
   // financeiro: no começo do mês abre direto no último mês fechado (o que tem para pagar)
   if (!S.me.is_admin && m.status !== 'fechado' && !S._pagarAuto) { S._pagarAuto = true;
     const ant = await D.mes(addMes(S.mes, -1)); if (ant.status === 'fechado') { S.mes = addMes(S.mes, -1); return vPagar(); } }
