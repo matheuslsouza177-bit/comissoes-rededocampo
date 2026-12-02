@@ -374,3 +374,42 @@ tr[data-vg]:hover td{background:#F3F7EF}
   .vh-total{font-size:44px}
   .vh-rodape{text-align:left}
 }
+
+/* Vendas › Formas de pagamento (layout do mockup) */
+.vh-f{display:flex;align-items:center;gap:8px}
+.vh-f i{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
+.vh-h .vh-f{display:block}
+.vh-l[data-forma]{cursor:pointer}
+.vh-l[data-forma]:hover{background:#FAF8F2}
+.vh-gp{border-top:1px solid var(--linha);margin-top:4px}
+.vh .fp-formas{margin-top:14px}
+.dm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.dm-l{display:grid;grid-template-columns:90px minmax(0,1fr) 120px;gap:14px;align-items:center;min-height:48px;border-top:1px solid #F0ECE2}
+.dm-l:first-of-type{border-top:0}
+.dm-l:hover{background:#FAF8F2}
+.dm-l.on{background:#F3F7EF}
+.dm-r{font-variant-numeric:tabular-nums;color:var(--madeira);font-weight:600}
+.dm-r small{color:var(--suave);font-weight:400}
+.dm-b{display:flex;gap:2px;height:12px;border-radius:6px;overflow:hidden}
+.dm-b i{display:block;height:100%}
+.dm-leg{display:block;margin-top:8px;color:var(--suave);font-size:13px}
+.dm-l .r,.pv-l .r,.pv-h .r{text-align:right}
+.pv-h{display:grid;grid-template-columns:160px minmax(0,1fr) 130px 90px;gap:16px;padding:14px 0 8px;border-bottom:1px solid var(--linha);font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--suave)}
+.pv-l{display:grid;grid-template-columns:160px minmax(0,1fr) 130px 90px;gap:16px;align-items:center;min-height:52px;border-bottom:1px solid #F0ECE2;font-variant-numeric:tabular-nums}
+.pv-l:hover{background:#FAF8F2}
+.pv-l b{color:var(--madeira)}
+.pv-b{display:block}
+.pv-b > span{display:flex;gap:2px;height:14px}
+.pv-b i{display:block;height:100%}
+.pv-b i:first-child{border-radius:4px 0 0 4px}
+.pv-b i:last-child{border-radius:0 4px 4px 0}
+.pv-p{color:var(--alerta-fg);font-weight:600}
+.pv-det{margin-top:12px}
+.pv-det summary{cursor:pointer;color:var(--g700);font-weight:600}
+@media (max-width:900px){
+  .dm-grid{grid-template-columns:1fr}
+  .pv-h{display:none}
+  .pv-l{grid-template-columns:1fr auto auto;row-gap:6px;padding:8px 0}
+  .pv-l .pv-b{grid-column:1/-1;order:4}
+  .dm-l{grid-template-columns:70px minmax(0,1fr) 100px}
+}
