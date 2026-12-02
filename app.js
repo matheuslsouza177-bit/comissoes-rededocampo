@@ -339,6 +339,10 @@ function emailHTML(o) {
   const linhas = (o.linhas || []).map(([r, v, cor]) => `<tr><td style="${F};padding:10px 0;border-bottom:1px solid #F0ECE2;color:#6B6358;font-size:15px">${esc(r)}</td><td align="right" style="${F};padding:10px 0;border-bottom:1px solid #F0ECE2;font-size:16px;font-weight:700;color:${cor || '#3B2616'}">${esc(v)}</td></tr>`).join('');
   const barra = o.barra != null ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 4px"><tr><td style="background:#ECE8DC;border-radius:999px;height:12px;line-height:12px;font-size:0"><table role="presentation" width="${Math.max(2, Math.min(100, Math.round(o.barra)))}%" cellpadding="0" cellspacing="0"><tr><td style="background:${o.barra >= 100 ? '#2E9E3E' : '#B9C82C'};border-radius:999px;height:12px;line-height:12px;font-size:0">&nbsp;</td></tr></table></td></tr></table><div style="${F};font-size:13px;color:#6B6358;text-align:right">${Math.round(o.barra)}% da meta</div>` : '';
   const dest = o.destaque ? `<div style="${F};margin:18px 0 0;padding:14px 16px;border-radius:12px;background:${o.destaque.ok ? '#E2F0E1' : '#FCF3C4'};color:${o.destaque.ok ? '#0B5A2B' : '#5C4A00'};font-size:17px;font-weight:700">${esc(o.destaque.texto)}</div>` : '';
+  const secoes = (o.secoes || []).map((sc) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;border:1px solid #E7E2D6;border-radius:12px;border-collapse:separate;overflow:hidden">
+<tr><td colspan="2" style="${FC};background:#0B3D22;color:#ffffff;padding:10px 14px;font-size:17px;font-weight:700;letter-spacing:.5px">${esc(sc.titulo)}</td></tr>
+${sc.linhas.map(([n, v, sub]) => `<tr><td style="${F};padding:9px 14px;border-top:1px solid #F0ECE2;color:#2B2620;font-size:15px">${esc(n)}${sub ? `<br><span style="color:#8A8176;font-size:12px">${esc(sub)}</span>` : ''}</td><td align="right" style="${F};padding:9px 14px;border-top:1px solid #F0ECE2;color:#3B2616;font-size:15px;font-weight:700;white-space:nowrap">${esc(v)}</td></tr>`).join('')}
+<tr><td style="${F};padding:10px 14px;background:#F3F7EF;color:#0B3D22;font-size:15px;font-weight:700">Total ${esc(sc.curto || '')}</td><td align="right" style="${F};padding:10px 14px;background:#F3F7EF;color:#0E6B34;font-size:17px;font-weight:700;white-space:nowrap">${esc(sc.total)}</td></tr></table>`).join('');
   const pars = (o.paragrafos || []).map((t) => `<p style="${F};margin:14px 0 0;font-size:15px;line-height:1.55;color:#2B2620">${esc(t).replace(/\n/g, '<br>')}</p>`).join('');
   const frase = o.frase ? `<p style="${F};margin:16px 0 0;font-size:16px;line-height:1.5;color:#0E6B34;font-weight:600;font-style:italic">${esc(o.frase)}</p>` : '';
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.titulo)}</title></head>
@@ -352,7 +356,7 @@ function emailHTML(o) {
 ${o.saudacao ? `<p style="${F};margin:12px 0 0;font-size:16px;color:#2B2620">${esc(o.saudacao)}</p>` : ''}
 ${o.intro ? `<p style="${F};margin:8px 0 0;font-size:15px;color:#6B6358">${esc(o.intro)}</p>` : ''}
 ${linhas ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px">${linhas}</table>` : ''}
-${barra}${dest}${pars}${frase}
+${barra}${dest}${secoes}${pars}${frase}
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr><td style="background:#0E6B34;border-radius:10px"><a href="${site}" style="${F};display:inline-block;padding:12px 22px;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none">Abrir o sistema de comissões</a></td></tr></table>
 </td></tr>
 <tr><td align="center" style="${F};padding:16px 8px;color:#6B6358;font-size:13px"><b style="color:#0B3D22">Rede do Campo - Trato Bom</b><br>Matriz Itanhandu · Filial Pouso Alto</td></tr>
@@ -414,8 +418,15 @@ function emailFinanceiro(d, lista) {
     return `${u.nome.toUpperCase()}\n${li.map(([n, v]) => `  ${n}: ${brl(v)}`).join('\n')}\n  Total ${curtoUnid(u.id)}: ${brl(t)}`; }).filter(Boolean);
   const total = lista.reduce((a, x) => a + (x.l ? Number(x.l.comissao) || 0 : 0) + (x.g ? Number(x.g.valor) || 0 : 0), 0);
   const linF = []; S.unidades.forEach((u) => { let t = 0; lista.forEach((x) => { if (x.l && x.p.unidade === u.id) t += Number(x.l.comissao) || 0; if (x.g && x.g.base === u.id) t += Number(x.g.valor) || 0; }); if (t) linF.push([u.nome, brl(t)]); });
-  const html = emailHTML({ titulo: `Comissões a pagar · ${mesLabel(S.mes)}`, etiqueta: 'Financeiro', saudacao: `Olá${fin.length === 1 ? ', ' + fin[0].nome.split(' ')[0] : ''}!`, intro: `O fechamento de comissões de ${mesLabel(S.mes)} está liberado.`,
-    linhas: [...linF, ['Total a pagar', brl(total), '#0E6B34']], destaque: { ok: true, texto: `Prazo de pagamento: ${dataBR(prazo)}` }, paragrafos: [blocos.join('\n\n'), 'No sistema você vê o relatório completo, imprime ou salva em PDF e marca cada pagamento como pago.'] });
+  const secoes = S.unidades.map((u) => { const li = [];
+    lista.forEach((x) => { if (x.l && Number(x.l.comissao) > 0 && x.p.unidade === u.id) li.push([x.p.nome, brl(x.l.comissao), 'comissão de vendas']);
+      if (x.g && Number(x.g.valor) > 0 && x.g.base === u.id) li.push([x.p.nome, brl(x.g.valor), `comissão geral (${pctTxt(x.g.pct)}%)`]); });
+    if (!li.length) return null; const t = lista.reduce((a, x) => a + (x.l && x.p.unidade === u.id ? Number(x.l.comissao) || 0 : 0) + (x.g && x.g.base === u.id ? Number(x.g.valor) || 0 : 0), 0);
+    return { titulo: u.nome, curto: curtoUnid(u.id), linhas: li.sort((a, b) => a[0].localeCompare(b[0])), total: brl(t) }; }).filter(Boolean);
+  const semMeta = lista.filter((x) => naoBateu(x.l)).map((x) => x.p.nome);
+  const html = emailHTML({ titulo: `Comissões a pagar · ${mesLabel(S.mes)}`, etiqueta: 'Financeiro', saudacao: `Olá${fin.length === 1 ? ', ' + fin[0].nome.split(' ')[0] : ''}!`, intro: `O fechamento de comissões de ${mesLabel(S.mes)} foi conferido e está liberado para pagamento.`,
+    linhas: [...linF, ['Total a pagar', brl(total), '#0E6B34']], destaque: { ok: true, texto: `Prazo de pagamento: ${dataBR(prazo)}` }, secoes,
+    paragrafos: [...(semMeta.length ? [`Sem comissão neste mês (não bateram a meta): ${semMeta.join(', ')}.`] : []), 'No sistema, em "Comissões a pagar", você vê o relatório completo, imprime ou salva em PDF e marca cada pagamento como pago.'] });
   return { html, fin, to: fin.map((p) => p.email).join(','), su: `Comissões a pagar · ${mesLabel(S.mes)}${d.m.versao > 1 ? ' (versão corrigida)' : ''}`,
     body: `Olá${fin.length === 1 ? ', ' + fin[0].nome.split(' ')[0] : ''}!\n\nO fechamento de comissões de ${mesLabel(S.mes)} está liberado.\n\n${blocos.join('\n\n')}\n\nTOTAL A PAGAR: ${brl(total)}\nPrazo de pagamento: ${dataBR(prazo)}\n\nNo sistema você vê o relatório completo, imprime ou salva em PDF e marca cada pagamento como pago: ${SITE()}#/pagar${assinatura()}` };
 }
@@ -556,7 +567,13 @@ ${alt.length ? `<div class="card pad nao-print"><h2 style="font-size:22px;margin
   const f = document.getElementById('fechar');
   if (f) f.onclick = async () => {
     if (!confirm(`Fechar ${mesLabel(S.mes)}?${falta.length ? '\n\nAtenção: ainda faltam dados de ' + falta.length + ' vendedor(es).' : ''}\n\nO mês fica travado e o relatório é liberado para o financeiro.`)) return;
-    try { await salvaMes('fechado'); toast('Mês fechado e liberado ao financeiro.'); render(); } catch (e) { erro(e); } };
+    try { await salvaMes('fechado'); } catch (e) { erro(e); return; }
+    const dd = { ...d, m: { ...d.m, status: 'fechado', prazo: document.getElementById('prazo').value || d.m.prazo } }; const e = emailFinanceiro(dd, destinatariosComissao(d));
+    if (e.fin.length && confirm(`Mês fechado e liberado ao financeiro.\n\nEnviar agora o relatório por e-mail para ${e.fin.map((p) => p.nome).join(', ')}?`)) {
+      const r = await enviarDireto(e.fin.map((p) => ({ para: p.email, assunto: e.su, texto: e.body, html: e.html, tipo: 'financeiro' })));
+      if (r && r.enviados) toast('Mês fechado e relatório enviado ao financeiro.', 4000); else if (confirm('Não deu para enviar direto. Abrir no Gmail?')) gmail(e);
+    } else toast('Mês fechado e liberado ao financeiro.');
+    render(); };
   const r = document.getElementById('reabrir');
   if (r) r.onclick = async () => { if (!confirm('Reabrir o mês para correção? Ao fechar de novo, o relatório vira uma versão corrigida.')) return; try { await salvaMes('aberto'); toast('Mês reaberto.'); render(); } catch (e) { erro(e); } };
   const sp = document.getElementById('salvar-prazo');
