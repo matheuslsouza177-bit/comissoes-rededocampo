@@ -234,26 +234,36 @@ async function carregarMes(mes, comHist = true) {
   return { pessoas, L, m, ML, geral, vend, porUnid, tot, med: medias(hist, mes), R, IMP, vendLoja };
 }
 
-// Painel do somente leitura (Jayme): quanto entrou no dia, por forma de pagamento (último dia importado do mês)
+// Painel: card "Vendas de hoje" (último dia importado do mês, do relatório de formas de pagamento do Órix)
+const COR_VISTA = 'var(--g500)', COR_PRAZO = '#D98A1F';
 async function cardFormasDia() {
   let rs = [];
   for (let de = 0; ; de += 1000) { const pg = await q(sb.from('vendas_pagto').select('data,forma,valor').eq('mes', S.mes).range(de, de + 999)).catch(() => []); rs = rs.concat(pg); if (pg.length < 1000) break; }
-  if (!rs.length) return `<div class="card pad" style="margin-bottom:16px"><h2 style="font-size:22px">Vendas do dia por forma de pagamento</h2><p style="color:var(--suave);margin-top:6px">Ainda não há formas de pagamento importadas em ${mesLabel(S.mes)}.</p></div>`;
+  if (!rs.length) return '';
   const dia = rs.map((x) => x.data).sort().pop(), hoje = hojeISO(), ontem = addDiaISO(hoje, -1);
-  const SER = FORMAS.map(([n, cor]) => [n, cor]); const T = {}, Q = {}, M = {}; let tot = 0, totM = 0;
-  rs.forEach((x) => { const v = Number(x.valor); M[x.forma] = (M[x.forma] || 0) + v; totM += v; if (x.data === dia) { T[x.forma] = (T[x.forma] || 0) + v; Q[x.forma] = (Q[x.forma] || 0) + 1; tot += v; } });
-  const extras = Object.keys(T).filter((f) => !SER.some(([n]) => n === f)).map((f) => [f, '#8A8176']); const ser = SER.concat(extras).filter(([k]) => T[k]);
-  const pc = (v) => (tot ? Math.round((v / tot) * 100) : 0), max = Math.max(...ser.map(([k]) => T[k]));
+  const T = {}, Q = {}; let tot = 0, notas = 0, totM = 0;
+  rs.forEach((x) => { const v = Number(x.valor); totM += v; if (x.data !== dia) return; T[x.forma] = (T[x.forma] || 0) + v; Q[x.forma] = (Q[x.forma] || 0) + 1; tot += v; notas++; });
+  const prazo = T['A prazo'] || 0, vista = tot - prazo, pc = (v) => (tot ? Math.round((v / tot) * 100) : 0);
+  const vistaF = Object.keys(T).filter((f) => f !== 'A prazo').sort((a, b) => T[b] - T[a]);
+  const max = Math.max(...Object.values(T)), tk = (f) => brl(T[f] / Q[f]);
+  const linha = (f, cor) => `<div class="vh-l"><span class="vh-f">${esc(f)}</span><span class="vh-b"><i style="width:${Math.max(2, (T[f] / max) * 100)}%;background:${cor}"></i></span><b class="vh-v">${brl(T[f])}</b><span class="vh-p">${pc(T[f])}%</span><span class="vh-n">${Q[f]}</span><span class="vh-t">${tk(f)}</span>
+<small class="vh-m">${pc(T[f])}% · ${Q[f]} nota${Q[f] > 1 ? 's' : ''} · ticket ${tk(f)}</small></div>`;
+  const semana = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][new Date(dia + 'T12:00:00').getDay()];
   const rot = dia === hoje ? 'Hoje' : dia === ontem ? 'Ontem' : 'Dia ' + dataBR(dia).slice(0, 5);
-  return `<div class="card pad" style="margin-bottom:16px"><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:baseline">
-<h2 style="font-size:23px">${rot} · vendas por forma de pagamento</h2><div><span style="font-family:'Barlow Condensed';font-size:32px;font-weight:700;color:var(--madeira)">${brl(tot)}</span></div></div>
-<small style="color:var(--suave)">${dataBR(dia)}${dia !== hoje ? ' (último dia importado)' : ''} · no mês até agora: <b>${brl(totM)}</b></small>
-<div class="seg-alta">${ser.map(([k, cor]) => `<div style="flex:${T[k]};background:${cor}" data-tip="${esc(k)}: ${brl(T[k])}">${pc(T[k]) >= 7 ? `<span>${pc(T[k])}%</span>` : ''}</div>`).join('')}</div>
-<div class="fp-lista">${ser.sort((a, b) => T[b[0]] - T[a[0]]).map(([k, cor]) => `<div class="fp-l"><span class="fp-n"><i style="background:${cor}"></i>${esc(k)}</span><span class="fp-b"><i style="width:${Math.max(1, (T[k] / max) * 100)}%;background:${cor}"></i></span><b>${brl(T[k])}</b><small>${pc(T[k])}% · ${Q[k]} nota${Q[k] > 1 ? 's' : ''}</small></div>`).join('')}</div>
-<div style="margin-top:10px"><a href="#/vendas" data-ir-formas style="font-weight:600;color:var(--g700)">Ver detalhes por dia, mês e vendedor →</a></div></div>`;
+  return `<div class="card pad vh" style="margin-bottom:18px">
+<div class="vh-cab"><h2 style="font-size:24px">${dia === hoje ? 'Vendas de hoje' : 'Vendas do dia'}</h2><small>${semana}, ${dataBR(dia)}${dia !== hoje ? ' · último dia importado' : ''} · dados do Órix</small></div>
+<div class="vh-grid"><div class="vh-esq">
+<small class="vh-rot">${rot}</small><div class="vh-total">${brl(tot)}</div><small class="vh-sub">${notas} nota${notas > 1 ? 's' : ''} · ticket médio ${brl(tot / (notas || 1))}</small>
+<div class="vh-split" role="img" aria-label="À vista ${pc(vista)}%, a prazo ${pc(prazo)}%">${vista > 0 ? `<i style="flex:${vista};background:${COR_VISTA}"></i>` : ''}${prazo > 0 ? `<i style="flex:${prazo};background:${COR_PRAZO}"></i>` : ''}</div>
+<div class="vh-vp"><div><b style="color:var(--g700)">À vista · ${pc(vista)}%</b><strong>${brl(vista)}</strong><small>entrou no caixa</small></div><div style="text-align:right"><b style="color:var(--alerta-fg)">A prazo · ${pc(prazo)}%</b><strong>${brl(prazo)}</strong><small>a receber</small></div></div>
+<div class="vh-mes">No mês até agora: <b>${brl(totM)}</b> · ${dia === hoje ? 'hoje' : dataBR(dia).slice(0, 5)} = ${totM ? Math.round((tot / totM) * 100) : 0}%</div></div>
+<div class="vh-dir"><div class="vh-l vh-h"><span class="vh-f">Forma</span><span class="vh-b"></span><span class="vh-v">Valor</span><span class="vh-p">%</span><span class="vh-n">Notas</span><span class="vh-t">Ticket médio</span></div>
+${vistaF.length ? `<div class="vh-g" style="color:var(--g700)">À vista</div>${vistaF.map((f) => linha(f, COR_VISTA)).join('')}` : ''}
+${prazo > 0 ? `<div class="vh-g" style="color:var(--alerta-fg)">A prazo</div>${linha('A prazo', COR_PRAZO)}` : ''}
+<div class="vh-rodape"><a href="#/vendas" data-ir-formas>Ver por dia, mês e vendedor →</a></div></div></div></div>`;
 }
 async function vPainel() {
-  const [d, fa, formasDia] = await Promise.all([carregarMes(S.mes), faixaAvisos(S.me), S.me.soLeitura || /[?&]jayme=1/.test(location.search) ? cardFormasDia() : '']); // ?jayme=1: prévia do painel do Jayme para o admin
+  const [d, fa, formasDia] = await Promise.all([carregarMes(S.mes), faixaAvisos(S.me), cardFormasDia()]);
   const T = d.tot(d.vend); const G = d.geral.reduce((a, g) => a + Number(g.valor), 0);
   const lanc = d.vend.filter((p) => comissionado(p) && d.L[p.id] && d.L[p.id].vendido != null); // ranking: só comissionados
   const acima = lanc.filter((p) => Number(d.L[p.id].vendido) >= Number(d.L[p.id].meta || Infinity)).length;
