@@ -109,10 +109,18 @@ function abreLista(titulo, itens) {
   document.body.appendChild(w); const fecha = () => w.remove();
   w.onclick = (ev) => { if (ev.target === w || ev.target.closest('[data-x]') || ev.target.closest('a')) fecha(); };
 }
+// somente leitura: trava tudo que grava; deixa navegar, filtrar, abrir detalhes, imprimir e baixar
+const LIVRE = '.mes-pick button, [role=tab], [data-vt], [data-vc], [data-vg], [data-itn], [data-excel], [data-copia], [data-lido], [data-rk], [data-aba], [data-sem], [data-ir], [data-aniv-x], #imprimir, #v-ok, #v-limpa, #v-u, #v-c, #v-g, #sel-ano, #bk-ok';
+function travaLeitura() {
+  const trava = () => $app.querySelectorAll('main button, main input, main select, main textarea').forEach((el) => {
+    if (el.matches(LIVRE) || el.closest('.mes-pick, .filtro-box')) return; el.disabled = true; el.title = 'Somente leitura'; });
+  trava(); setTimeout(trava, 0); // telas que montam pedaços logo depois
+  $app.querySelectorAll('main a[href="#/importar"]').forEach((a) => a.remove());
+}
 function rotaPadrao() { const m = menu(); return m.length ? m[0][0] : 'sem-acesso'; }
 function shell(rota, html) {
   const it = menu(); const me = S.me; const ini = esc((me.nome || '?').trim().slice(0, 1).toUpperCase());
-  const papel = me.is_admin ? 'Administrador' : me.is_financeiro ? 'Financeiro' : me.is_vendedor ? 'Vendedor' : 'Colaborador';
+  const papel = me.soLeitura ? 'Administrador · leitura' : me.is_admin ? 'Administrador' : me.is_financeiro ? 'Financeiro' : me.is_vendedor ? 'Vendedor' : 'Colaborador';
   const link = ([r, i, l]) => `<a href="#/${r}" class="${r === rota ? 'on' : ''}"${r === rota ? ' aria-current="page"' : ''}>${ic(i)}<span>${l}</span></a>`;
   const gs = gruposMenu(it); const agrupar = it.length > 3; const ab = gruposAbertos();
   const ativo = (g) => g.itens.some((x) => x[0] === rota);
@@ -129,9 +137,10 @@ function shell(rota, html) {
 <header class="mtop"><img src="simbolo.png" alt="Rede do Campo"><div style="display:flex;align-items:center;gap:6px"><span class="avatar" title="${esc(me.nome)}">${ini}</span><button class="icon-btn" data-sair aria-label="Sair">${ic('logout')}</button></div></header>
 <aside class="side"><div class="logo"><img src="logo.png" alt="Rede do Campo · Trato Bom"></div>${agrupar ? '' : '<div class="rot">Comissões</div>'}<nav${agrupar ? ' class="agrupado"' : ''}>${side}</nav>
 <div class="eu"><span class="avatar">${ini}</span><div class="nm">${esc(me.nome)}<small>${papel}</small></div><button class="icon-btn" data-sair aria-label="Sair" style="color:#B8D4B9">${ic('logout', 18)}</button></div></aside>
-<main class="main"><div class="wrap">${faixaAniversario()}${html}</div></main>
+<main class="main"><div class="wrap">${me.soLeitura ? `<div class="aviso nao-print" style="margin-bottom:14px">${ic('eye')}<div><b>Modo somente leitura.</b> Você vê tudo, mas não consegue alterar nada.</div></div>` : ''}${faixaAniversario()}${html}</div></main>
 ${it.length > 1 ? `<nav class="mnav" aria-label="Menu">${mob}</nav>` : ''}</div>`;
   $app.querySelectorAll('[data-sair]').forEach((b) => (b.onclick = async () => { await sb.auth.signOut(); }));
+  if (me.soLeitura) travaLeitura();
   const fx = $app.querySelector('[data-aniv-x]'); if (fx) fx.onclick = () => { const f = fx.closest('[data-aniv]'); try { localStorage.setItem('aniv-visto', f.dataset.aniv); } catch (e) {} f.remove(); };
   $app.querySelectorAll('[data-grp]').forEach((b) => (b.onclick = () => {
     const box = b.parentElement; if (box.classList.contains('ativo')) return; // a área da tela atual não fecha
@@ -1274,7 +1283,7 @@ const codFmt = (c) => (c && c.length === 8 ? c.slice(0, 4) + '-' + c.slice(4) : 
 function convite(p, cod) { return `Olá, ${p.nome}! Seu acesso ao sistema de comissões da Rede do Campo está liberado.\n\n1. Abra: ${SITE()}\n2. Toque em "Primeiro acesso? Criar minha senha"\n3. Use este e-mail: ${p.email}\n4. Código de convite: ${codFmt(cod)}\n\nO código é pessoal e vale uma vez só. Não repasse. Qualquer dúvida, fale comigo.`; }
 async function vPessoas() {
   await D.unidades(); const ps = await D.pessoas();
-  const papeis = (p) => [p.is_admin && '<span class="chip cinza">Administrador</span>', p.is_vendedor && (p.sem_comissao ? '<span class="chip cinza">Vende · sem comissão</span>' : '<span class="chip ok">Vendedor</span>'), p.is_financeiro && '<span class="chip" style="background:#E3EEF8;color:#1F4E79">Financeiro</span>', Number(p.pct_geral) > 0 && `<span class="chip sol">Comissão geral ${String(p.pct_geral).replace('.', ',')}%</span>`].filter(Boolean).join(' ') || '<span class="chip al">Sem permissão</span>';
+  const papeis = (p) => [p.is_admin && '<span class="chip cinza">Administrador</span>', !p.is_admin && p.is_leitura && '<span class="chip cinza">Administrador · leitura</span>', p.is_vendedor && (p.sem_comissao ? '<span class="chip cinza">Vende · sem comissão</span>' : '<span class="chip ok">Vendedor</span>'), p.is_financeiro && '<span class="chip" style="background:#E3EEF8;color:#1F4E79">Financeiro</span>', Number(p.pct_geral) > 0 && `<span class="chip sol">Comissão geral ${String(p.pct_geral).replace('.', ',')}%</span>`].filter(Boolean).join(' ') || '<span class="chip al">Sem permissão</span>';
   const conta = (p) => (!p.ativo ? '<span class="chip cinza">Inativo</span>' : p.auth_id ? ('cadastro_ok_em' in p && !p.cadastro_ok_em ? '<span class="chip sol">Conta criada · dados pendentes</span>' : '<span class="chip ok">Conta criada</span>') : '<span class="chip sol">Aguardando cadastro</span>');
   const conv = (p) => (!p.auth_id && p.ativo ? `<button class="btn sec" data-conv="${p.id}">Copiar convite</button>` : '')
     + (p.ativo && (p.is_vendedor || Number(p.pct_geral) > 0) ? `<a class="btn sec" href="#/ver?p=${p.id}" title="Ver o painel como ${esc(p.nome)} vê" aria-label="Ver o painel de ${esc(p.nome)}">${ic('eye', 16)}</a>` : '');
@@ -1308,7 +1317,8 @@ ${novo ? '' : `<fieldset style="border:1px solid var(--linha);border-radius:12px
 <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_vendedor" ${p.is_vendedor ? 'checked' : ''}><span><b>Vendedor</b><br><small style="color:var(--suave)">Comissão lançada todo mês. Vê só os próprios números.</small></span></label>
 <label style="display:flex;gap:10px;align-items:flex-start;margin-left:32px"><input type="checkbox" class="check" name="sem_comissao" ${p.sem_comissao ? 'checked' : ''}><span><b>Vende, mas não é comissionado</b><br><small style="color:var(--suave)">As vendas contam só para o total da loja. Sem meta, sem comissão e fora do ranking.</small></span></label>
 <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_financeiro" ${p.is_financeiro ? 'checked' : ''}><span><b>Financeiro</b><br><small style="color:var(--suave)">Vê todas as comissões a pagar e marca os pagamentos.</small></span></label>
-<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_admin" ${p.is_admin ? 'checked' : ''} ${eu ? 'disabled' : ''}><span><b>Administrador</b><br><small style="color:var(--suave)">Acesso completo: lança, fecha o mês e gerencia pessoas.</small></span></label></fieldset>
+<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_admin" ${p.is_admin ? 'checked' : ''} ${eu ? 'disabled' : ''}><span><b>Administrador</b><br><small style="color:var(--suave)">Acesso completo: lança, fecha o mês e gerencia pessoas.</small></span></label>
+<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="check" name="is_leitura" ${p.is_leitura ? 'checked' : ''} ${eu ? 'disabled' : ''}><span><b>Administrador · somente leitura</b><br><small style="color:var(--suave)">Vê tudo o que o administrador vê, mas não altera nada. Para liberar a edição, marque "Administrador".</small></span></label></fieldset>
 <fieldset style="border:1px solid #EBD77A;background:var(--sol-bg);border-radius:12px;padding:12px;display:flex;flex-wrap:wrap;gap:10px"><legend style="font-weight:700;color:var(--madeira)">Comissão geral (opcional)</legend>
 <small style="flex:1 1 100%;color:#5C4A00">Para quem não é de vendas: percentual sobre o vendido da unidade, só se ela bater a meta da loja. A pessoa vê só a própria comissão.</small>
 <label class="campo" style="flex:1 1 120px">Percentual (%)<input class="inp num" name="pct_geral" inputmode="decimal" value="${p.pct_geral != null ? String(p.pct_geral).replace('.', ',') : ''}" placeholder="ex.: 0,03"></label>
@@ -1326,7 +1336,7 @@ ${novo ? '' : `<label style="display:flex;gap:10px;align-items:center"><input ty
     const up = { nome: String(f.get('nome')).trim(), unidade: f.get('unidade') || null, inicio: f.get('inicio') || null, is_vendedor: !!f.get('is_vendedor'), sem_comissao: !!f.get('is_vendedor') && !!f.get('sem_comissao'), is_financeiro: !!f.get('is_financeiro'), pct_geral: pct || null, base_geral: pct ? f.get('base_geral') : null };
     if (!p.auth_id) up.email = String(f.get('email')).trim().toLowerCase();
     if (!novo && 'cadastro_ok_em' in p) { up.nome_completo = String(f.get('nome_completo') || '').trim() || null; up.nascimento = f.get('nascimento') || null; up.celular = String(f.get('celular') || '').replace(/\D/g, '') || null; }
-    if (!eu) { up.is_admin = !!f.get('is_admin'); if (!novo) up.ativo = !!f.get('ativo'); }
+    if (!eu) { up.is_admin = !!f.get('is_admin'); up.is_leitura = !up.is_admin && !!f.get('is_leitura'); if (!novo) up.ativo = !!f.get('ativo'); }
     if (up.is_vendedor && !up.unidade) { toast('Vendedor precisa de uma unidade.'); return; }
     try {
       if (novo) await q(sb.from('pessoas').insert(up)); else await q(sb.from('pessoas').update(up).eq('id', p.id));
@@ -1406,6 +1416,7 @@ async function vBackup() {
   };
 }
 
+const ROTAS_ESCRITA = new Set(['importar']);
 const ROTAS = { painel: vPainel, lancar: vLancar, fechamento: vFechamento, metas: vMetas, avisos: vAvisos, vendas: vVendas, importar: vImportar, tabela: vTabela, geral: vGeral, pagar: vPagar, pessoas: vPessoas, backup: vBackup, meu: () => vMeu(), ver: vVer };
 async function render() {
   if (S.recuperando) return vLogin('recuperar');
@@ -1413,7 +1424,7 @@ async function render() {
   if (!S.me) { $app.innerHTML = '<div class="carregando">Carregando…</div>'; return; }
   if (precisaCadastro()) return vCompletar();
   let r = (location.hash.replace(/^#\/?/, '') || '').split('?')[0];
-  const ok = menu().map((x) => x[0]); if (S.me.is_admin) ok.push('ver', 'importar');
+  const ok = menu().map((x) => x[0]); if (S.me.is_admin) ok.push('ver', 'importar'); if (S.me.soLeitura) ROTAS_ESCRITA.forEach((x) => ok.splice(ok.indexOf(x) >>> 0, ok.includes(x) ? 1 : 0));
   if (!ok.includes(r)) { r = rotaPadrao(); if (r !== 'sem-acesso' && location.hash !== '#/' + r) { history.replaceState(null, '', '#/' + r); } }
   if (r === 'sem-acesso') { $app.innerHTML = `<div class="login-form" style="min-height:100vh"><div class="box card pad" style="text-align:center"><img src="logo.png" alt=""><h1 style="font-size:26px">Acesso ainda não liberado</h1><p style="color:var(--suave)">Seu login existe, mas o administrador ainda não definiu o seu perfil. Fale com ele.</p><button class="btn sec" id="sair">Sair</button></div></div>`; document.getElementById('sair').onclick = () => sb.auth.signOut(); return; }
   try { await ROTAS[r](); } catch (e) { erro(e); $app.querySelector('.wrap') || ($app.innerHTML = `<div class="carregando">Não foi possível carregar. ${esc(e.message || e)}<br><br><button class="btn" onclick="location.reload()">Tentar de novo</button></div>`); }
@@ -1422,6 +1433,7 @@ async function carregarMe() {
   const { data, error } = await sb.from('pessoas').select('*').eq('auth_id', S.session.user.id).maybeSingle();
   if (error) { erro(error); return; }
   if (!data || !data.ativo) { S.me = { id: S.session.user.id, nome: '', ativo: false }; } else S.me = data;
+  if (S.me.is_leitura && !S.me.is_admin) { S.me.is_admin = true; S.me.soLeitura = true; }
   S.aniv = S.me.ativo ? await q(sb.rpc('aniversariantes', { p_dias: 7 })).catch(() => []) : [];
 }
 /* Aniversários: faixa no topo de qualquer tela no dia (fecha com X e não volta no mesmo dia) */
