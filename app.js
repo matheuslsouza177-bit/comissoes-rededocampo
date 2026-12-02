@@ -944,10 +944,12 @@ ${acima.n || semR.n ? `<div class="aviso amarelo" style="margin:10px 0 0">${ic('
   shell('vendas', `${topo('Vendas', 'Notas importadas do Órix. Só você vê esta tela.', `<a class="btn" href="#/importar">${ic('plus', 18)} Importar do Órix</a>`)}
 <div class="abas" role="tablist"><button role="tab" data-vt="faturado" class="${LQ ? '' : 'on'}">Faturamento (vendido)</button><button role="tab" data-vt="liquidado" class="${LQ ? 'on' : ''}">Liquidados (recebido · base da comissão)</button></div>
 <div class="grid">${S.unidades.map((u) => { const ii = impsDe(u.id), i = ii[0]; return `<div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>${esc(u.nome)}</div><div class="val">${i ? brl(totLoja(u.id)) : '—'}</div><small>${i ? `${ii.length > 1 ? ii.length + ' importações: ' : 'importado: '}${ii.slice().reverse().map((x) => esc(x.periodo || '')).join(' · ')} · última em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : (LQ ? 'liquidados ainda não importados neste mês' : 'ainda não importado neste mês')}</small></div>`; }).join('')}</div>
-<div class="card pad" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<div class="card pad filtro-box${fu || fc ? ' ativo' : ''}" style="margin-bottom:16px">
+${fu || fc ? `<div class="filtro-ativo">${ic('check', 16)} Mostrando: <b>${fu ? curtoUnid(fu) : 'todas as lojas'}</b> · <b>${fc ? esc((codigos.find((x) => x[0] === fc) || [0, fc])[1]) : 'todos os vendedores'}</b></div>` : ''}
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
 <label class="campo" style="flex:1 1 180px">Loja<select class="inp" id="v-u"><option value="">Todas</option>${S.unidades.map((u) => `<option value="${u.id}" ${fu === u.id ? 'selected' : ''}>${curtoUnid(u.id)}</option>`).join('')}</select></label>
 <label class="campo" style="flex:2 1 240px">Vendedor<select class="inp" id="v-c"><option value="">Todos</option>${codigos.map(([c, n]) => `<option value="${esc(c)}" ${fc === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
-${fu || fc ? '<button class="btn sec" id="v-limpa">Limpar filtros</button>' : ''}</div>
+<button class="btn" id="v-ok">${ic('check', 18)} Aplicar filtro</button>${fu || fc ? '<button class="btn sec" id="v-limpa">Limpar filtros</button>' : ''}</div></div>
 ${res.length ? `<div class="card" style="margin-bottom:16px"><div class="pad"><h2 style="font-size:23px">Por vendedor</h2><small style="color:var(--suave)">Clique num vendedor para ver as notas.</small></div>
 <div class="desk tab-wrap"><table><thead><tr><th>Vendedor</th><th>Loja</th><th class="r">Notas</th><th class="r">Vendas</th><th class="r">Devoluções</th><th class="r">${LQ ? 'Recebido' : 'Vendido'}</th><th class="r">Comissão</th></tr></thead><tbody>${rows}</tbody>
 <tfoot><tr><td>Total</td><td></td><td class="r">${T.n}</td><td class="r">${brl(T.v)}</td><td class="r">${brl(T.d)}</td><td class="r">${brl(T.l)}</td><td class="r">${brl(T.c)}</td></tr></tfoot></table></div>
@@ -955,8 +957,11 @@ ${res.length ? `<div class="card" style="margin-bottom:16px"><div class="pad"><h
 ${prev}${fc ? `<div class="card"><div class="pad"><h2 style="font-size:23px">Notas · ${esc((codigos.find((x) => x[0] === fc) || [0, fc])[1])}</h2><small style="color:var(--suave)">${notas.length} notas</small></div>
 <div class="desk tab-wrap"><table><thead><tr><th>Data</th><th>Nota</th><th>Cliente</th><th>Vencimento</th>${fu ? '' : '<th>Loja</th>'}<th class="r">Valor</th><th class="r">Comissão</th>${notas.some((n) => n._it) ? '<th></th>' : ''}</tr></thead><tbody>${nrows}</tbody></table></div><div class="mob">${nmrows}</div></div>` : ''}`);
   ligaMes();
-  document.getElementById('v-u').onchange = (e) => { S._vu = e.target.value; render(); };
-  document.getElementById('v-c').onchange = (e) => { S._vc = e.target.value; render(); };
+  // filtro só muda a tela ao clicar em "Aplicar filtro"; o botão avisa quando há escolha ainda não aplicada
+  const vu = document.getElementById('v-u'), vc = document.getElementById('v-c'), vok = document.getElementById('v-ok');
+  const pend = () => vok.classList.toggle('pendente', vu.value !== fu || vc.value !== fc);
+  vu.onchange = pend; vc.onchange = pend;
+  vok.onclick = () => { S._vu = vu.value; S._vc = vc.value; render(); };
   const lp = document.getElementById('v-limpa'); if (lp) lp.onclick = () => { S._vu = ''; S._vc = ''; render(); };
   $app.querySelectorAll('[data-vc]').forEach((el) => (el.onclick = (e) => { e.preventDefault(); S._vc = el.dataset.vc; render(); }));
   $app.querySelectorAll('[data-itn]').forEach((b) => (b.onclick = () => { const tr = document.getElementById('itn-' + b.dataset.itn); tr.hidden = !tr.hidden; b.textContent = b.textContent.replace(/[▾▴]/, tr.hidden ? '▾' : '▴'); }));
