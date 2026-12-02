@@ -12,7 +12,7 @@
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const SITE = 'https://matheuslsouza177-bit.github.io/comissoes-rededocampo/';
+const SITE = 'https://tratobom.github.io/comissoes-rededocampo/';
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const UNID: Record<string, string> = { ita: 'Itanhandu', pa: 'Pouso Alto' };
