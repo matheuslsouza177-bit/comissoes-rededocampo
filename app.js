@@ -265,14 +265,15 @@ async function vLancar() {
   const fechado = d.m.status === 'fechado'; const dis = fechado ? 'disabled' : '';
   const lista = d.porUnid[aba];
   const linhas = lista.map((p) => { const l = d.L[p.id] || {}; const md = d.med[p.id]; const sc = !comissionado(p);
-    const dica = (sc ? 'vende, mas não é comissionado · conta só no total da loja' : md ? `média ${md.meses === 1 ? 'de 1 mês' : md.meses + ' meses'}: ${brl(md.media)}` : 'sem histórico') + (l.liquidado != null ? ` · recebido ${brl(l.liquidado)}` : '');
+    const dica = (sc ? 'vende, mas não é comissionado · conta só no total da loja' : md ? `média ${md.meses === 1 ? 'de 1 mês' : md.meses + ' meses'}: ${brl(md.media)}` : 'sem histórico') + (l.liquidado != null ? ` · recebido ${brl(l.liquidado)}` : '') + (!sc && l.comissao_orix != null ? ` · Órix calculou ${brl(l.comissao_orix)}` : '')
+      + (!sc && Number(l.ajuste_comissao) ? ` · <b style="color:var(--madeira)">Tabela ${brl(l.comissao_calc)} ${Number(l.ajuste_comissao) > 0 ? '+' : '−'} ajuste ${brl(Math.abs(l.ajuste_comissao))}${l.ajuste_motivo ? ' (' + esc(l.ajuste_motivo) + ')' : ''}</b>` : '');
     const semCampo = (cls, rot) => `<div class="${cls}" style="text-align:right;color:var(--suave)"><span class="mob" style="font-size:13px;font-weight:600;color:var(--madeira);text-align:left">${rot}</span>—</div>`;
     return `<div class="ll" data-p="${p.id}"${sc ? ' data-sc' : ''}><div class="nome"><b>${esc(p.nome)}</b>${sc ? ' ' + chipSemCom : ''}<small>${dica}</small></div>
 ${sc ? semCampo('meta-c', 'Meta do mês') : `<label class="meta-c"><span>Meta do mês</span><input class="inp num" inputmode="decimal" data-f="meta" value="${num2(l.meta)}" placeholder="0,00" ${dis} aria-label="Meta de ${esc(p.nome)}"></label>`}
 <label class="vend-c"><span>Total vendido</span><input class="inp num" inputmode="decimal" data-f="vendido" value="${num2(l.vendido)}" placeholder="0,00" ${dis} aria-label="Vendido por ${esc(p.nome)}"></label>
 ${sc ? semCampo('com-c', 'Comissão') : `<label class="com-c"><span>Comissão</span><input class="inp num" inputmode="decimal" data-f="comissao" value="${num2(l.comissao)}" placeholder="0,00" ${dis} aria-label="Comissão de ${esc(p.nome)}"></label>`}
 <div class="pc c" data-pc>${sc ? '' : chipPct(pctN(l.vendido, l.meta))}</div></div>`; }).join('');
-  shell('lancar', `${topo('Lançar comissões', 'Digite meta, total vendido e comissão de cada vendedor. A comissão é só sobre o liquidado (recebido no mês): importando os liquidados do Órix, ela é preenchida sozinha.')}
+  shell('lancar', `${topo('Lançar comissões', 'A comissão é só sobre o liquidado (recebido no mês), calculada pela Tabela de comissão ao importar os liquidados. Se corrigir um valor aqui, a diferença vira um ajuste que não some ao importar de novo.')}
 ${fechado ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(S.mes)} está fechado.</b> Para corrigir, reabra o mês em <a href="#/fechamento">Relatórios e fechamento</a>.</div></div>` : ''}
 ${Object.keys(d.IMP).length ? `<div class="aviso">${ic('info')}<div><b>Vendido importado do Órix:</b> ${Object.values(d.IMP).map((i) => `${curtoUnid(i.unidade)} (${esc(i.periodo || '')}, em ${new Date(i.em).toLocaleDateString('pt-BR')})`).join(' · ')}. Se importar de novo, o vendido é recalculado. <a href="#/vendas">Ver as notas</a></div></div>` : ''}
 <div class="abas" role="tablist">${S.unidades.map((u) => `<button role="tab" data-aba="${u.id}" class="${u.id === aba ? 'on' : ''}">${curtoUnid(u.id)} · ${d.porUnid[u.id].length}</button>`).join('')}</div>
@@ -296,6 +297,13 @@ ${lista.length ? `<div class="card ll-box"><div class="ll-cab"><div>Vendedor</di
       ['meta', 'vendido', 'comissao'].forEach((f) => { const inp = r.querySelector(`[data-f="${f}"]`); if (!inp) { o[f] = null; return; } const v = parseNum(inp.value); if (Number.isNaN(v)) { ruim = true; inp.style.borderColor = '#C0392B'; } else { inp.style.borderColor = ''; o[f] = v; if (v != null) algum = true; } });
       if (algum || d.L[r.dataset.p]) ups.push(o); });
     if (ruim) { toast('Confira os valores marcados em vermelho.'); return; }
+    // comissão diferente da Tabela = ajuste manual: fica guardado mesmo importando de novo
+    for (const o of ups) { const l = d.L[o.pessoa]; if (!l || l.comissao_calc == null || o.comissao == null) continue;
+      if (Math.abs(Number(o.comissao) - Number(l.comissao || 0)) < 0.005) continue;
+      const dif = Math.round((o.comissao - l.comissao_calc) * 100) / 100; if (!dif) continue;
+      const nome = (d.pessoas.find((p) => p.id === o.pessoa) || {}).nome || '';
+      const mot = window.prompt(`Ajuste na comissão de ${nome}: ${dif > 0 ? '+' : '−'}${brl(Math.abs(dif))} em relação à Tabela (${brl(l.comissao_calc)}).\n\nEsse ajuste fica guardado mesmo se você importar os liquidados de novo.\nMotivo (opcional):`, l.ajuste_motivo || '');
+      if (mot === null) return; o.ajuste_motivo = mot.trim() || null; }
     bt.disabled = true;
     try {
       if (ups.length) await q(sb.from('lancamentos').upsert(ups, { onConflict: 'pessoa,mes' }));
@@ -764,15 +772,30 @@ async function lerXlsx(file) {
     linhas.push(o); }
   return linhas;
 }
+/* Comissão pela TABELA do sistema: % da faixa do grupo do produto conforme o desconto do item.
+   Regra específica do produto vale primeiro; grupo sem regra própria usa a REGRA GERAL (00000).
+   Desconto negativo (vendido acima da tabela) conta como "sem desconto". Sem faixa = 0% (avisado). */
+function regraComissao(faixas) {
+  const porG = {}, porP = {};
+  (faixas || []).forEach((f) => { if (+f.desconto_de > +f.desconto_ate || f.tipo === 'M' || f.subgrupo) return;
+    if (f.produto) (porP[String(f.produto).split(' ')[0]] = porP[String(f.produto).split(' ')[0]] || []).push(f); else (porG[f.grupo] = porG[f.grupo] || []).push(f); });
+  const acha = (L, d) => { const m = (L || []).filter((f) => d >= +f.desconto_de - 1e-9 && d <= +f.desconto_ate + 1e-9); if (!m.length) return null;
+    m.sort((a, b) => (+a.desconto_ate - +a.desconto_de) - (+b.desconto_ate - +b.desconto_de)); return +m[0].pct; };
+  return (grupo, produto, desconto) => { const d = Math.max(0, Number(desconto) || 0);
+    const pp = acha(porP[String(produto || '').trim()], d); if (pp != null) return pp;
+    return acha(porG[grupo] || porG['00000'], d); };
+}
 /* Relatório do Órix ("Cálculo e Apuração de Comissões" → "Gerar Planilha"): uma linha por item.
    Junta os itens em notas (por vendedor) e calcula os totais. Devolução = operação de entrada / valor negativo. */
-function lerOrix(linhas, liq = false) {
+function lerOrix(linhas, liq = false, faixas = null) {
   const iH = linhas.findIndex((l) => Object.values(l).includes('Nota') && Object.values(l).includes('Vendedor /RTV'));
   if (iH < 0) throw new Error('Não reconheci o relatório do Órix. Use "Cálculo e Apuração de Comissões" → "Gerar Planilha".');
   const H = {}; for (const [col, nome] of Object.entries(linhas[iH])) if (!(nome in H)) H[nome] = col; // 1ª coluna com o nome (comissão do vendedor)
   const precisa = ['Nota', 'Data', 'Cliente', 'Total Item', 'Vendedor /RTV', 'Nome Vendedor /RTV', 'Vlr.Comissão', 'Operação', 'Data Inicial', 'Data Final'];
   const falta = precisa.filter((h) => !H[h]); if (falta.length) throw new Error('Faltam colunas no relatório: ' + falta.join(', '));
   const COL_REC = 'Vlr.Recebido Item no Período';
+  if (liq && (!H['Grp.Produto'] || !H['% Faixa'])) throw new Error('Para calcular a comissão pela Tabela, o relatório de liquidados precisa das colunas "Grp.Produto" e "% Faixa".');
+  const pctDe = liq ? regraComissao(faixas) : null; let semRegra = 0, semRegraValor = 0;
   if (liq && !H[COL_REC]) throw new Error('Este não parece o relatório de LIQUIDADOS (falta a coluna "' + COL_REC + '"). Gere o relatório filtrando pela liquidação, ou escolha "Faturamento".');
   const g = (l, h) => (H[h] ? l[H[h]] : undefined); const num = (v) => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
   const data = (v) => { if (v == null || v === '') return null; const s = String(v).trim(); let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${m[3]}-${m[2]}-${m[1]}`;
@@ -786,14 +809,17 @@ function lerOrix(linhas, liq = false) {
   for (const l of itens) {
     const cod = String(g(l, 'Vendedor /RTV')).trim(), valor = num(g(l, liq ? COL_REC : 'Total Item')), dev = /^E/i.test(String(g(l, 'Operação') || '')) || valor < 0;
     const k = [cod, g(l, 'Esp.') || '', g(l, 'Ser.') || '', g(l, 'Nota'), dev ? 'D' : 'V'].join('|');
-    const n = notas[k] || (notas[k] = { codigo: cod, especie: g(l, 'Esp.') || null, serie: g(l, 'Ser.') || null, nota: String(g(l, 'Nota')).trim(), data: data(g(l, 'Data')), vencimento: data(g(l, 'Vencimento')), cliente: String(g(l, 'Cliente') || '').trim() || null, valor: 0, devolucao: dev, comissao: 0, itens: 0 });
-    n.valor += dev ? -Math.abs(valor) : valor; n.comissao += num(g(l, 'Vlr.Comissão')); n.itens++;
-    const v = vend[cod] || (vend[cod] = { codigo: cod, nome: String(g(l, 'Nome Vendedor /RTV') || cod).trim(), vendas: 0, devol: 0, comissao: 0, notas: new Set() });
-    if (dev) v.devol += -Math.abs(valor); else { v.vendas += valor; v.notas.add(k); } v.comissao += num(g(l, 'Vlr.Comissão'));
+    const n = notas[k] || (notas[k] = { codigo: cod, especie: g(l, 'Esp.') || null, serie: g(l, 'Ser.') || null, nota: String(g(l, 'Nota')).trim(), data: data(g(l, 'Data')), vencimento: data(g(l, 'Vencimento')), cliente: String(g(l, 'Cliente') || '').trim() || null, valor: 0, devolucao: dev, comissao: 0, comissao_orix: 0, itens: 0 });
+    const cOrix = num(g(l, 'Vlr.Comissão')); let cItem = cOrix;
+    if (liq) { const pc = pctDe(String(g(l, 'Grp.Produto') || '').trim(), g(l, 'Cód. Prod.'), num(g(l, '% Faixa')));
+      if (pc == null) { semRegra++; semRegraValor += valor; } cItem = (dev ? -Math.abs(valor) : valor) * (pc || 0) / 100; }
+    n.valor += dev ? -Math.abs(valor) : valor; n.comissao += cItem; n.comissao_orix += cOrix; n.itens++;
+    const v = vend[cod] || (vend[cod] = { codigo: cod, nome: String(g(l, 'Nome Vendedor /RTV') || cod).trim(), vendas: 0, devol: 0, comissao: 0, comissao_orix: 0, notas: new Set() });
+    if (dev) v.devol += -Math.abs(valor); else { v.vendas += valor; v.notas.add(k); } v.comissao += cItem; v.comissao_orix += cOrix;
   }
-  const lista = Object.values(notas).map((n) => ({ ...n, valor: Math.round(n.valor * 100) / 100, comissao: Math.round(n.comissao * 100) / 100 }));
+  const lista = Object.values(notas).map((n) => ({ ...n, valor: Math.round(n.valor * 100) / 100, comissao: Math.round(n.comissao * 100) / 100, comissao_orix: Math.round(n.comissao_orix * 100) / 100 }));
   const vs = Object.values(vend).map((v) => ({ ...v, notas: v.notas.size, liquido: Math.round((v.vendas + v.devol) * 100) / 100 })).sort((a, b) => b.liquido - a.liquido);
-  return { mes: ini.slice(0, 8) + '01', periodo: `${dataBR(ini)} a ${dataBR(fim)}`, notas: lista, vendedores: vs, total: Math.round(lista.reduce((a, n) => a + n.valor, 0) * 100) / 100 };
+  return { mes: ini.slice(0, 8) + '01', periodo: `${dataBR(ini)} a ${dataBR(fim)}`, notas: lista, vendedores: vs, total: Math.round(lista.reduce((a, n) => a + n.valor, 0) * 100) / 100, semRegra, semRegraValor: Math.round(semRegraValor * 100) / 100 };
 }
 
 /* ---------------- Importar do Órix (só admin) ---------------- */
@@ -822,21 +848,22 @@ async function vImportar() {
     const file = e.target.files[0]; res.innerHTML = ''; msg.textContent = ''; if (!file) return;
     msg.style.color = 'var(--suave)'; msg.textContent = 'Lendo a planilha…';
     const tipo = document.getElementById('im-tipo').value, LQ = tipo === 'liquidado'; S._imT = tipo;
-    let R; try { R = lerOrix(await lerXlsx(file), LQ); } catch (err) { msg.style.color = 'var(--alerta-fg)'; msg.textContent = err.message || String(err); return; }
+    let R; try { const fxs = LQ ? await q(sb.from('comissao_faixas').select('*')) : null; R = lerOrix(await lerXlsx(file), LQ, fxs); } catch (err) { msg.style.color = 'var(--alerta-fg)'; msg.textContent = err.message || String(err); return; }
     const [vinc, mm, imps] = await Promise.all([q(sb.from('orix_vendedores').select('*')), D.mes(R.mes), q(sb.from('importacoes').select('*').eq('mes', R.mes).eq('tipo', tipo).order('em', { ascending: false }))]);
     const V = {}; vinc.forEach((v) => (V[v.codigo] = v));
     msg.style.color = 'var(--suave)'; msg.textContent = `${file.name} · ${R.periodo} · ${R.notas.length} notas`;
-    const temCom = R.vendedores.some((v) => Math.abs(v.comissao) > 0.004);
+    const temCom = LQ || R.vendedores.some((v) => Math.abs(v.comissao) > 0.004);
     const opcoes = (cod, nome) => { const v = V[cod]; const sel = v ? (v.tipo === 'pessoa' ? v.pessoa : v.tipo) : sugerePessoa(nome, ps);
       return `<option value="">— escolha —</option><optgroup label="Pessoa do sistema">${ps.map((p) => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.nome)} · ${curtoUnid(p.unidade)}</option>`).join('')}</optgroup><optgroup label="Outros"><option value="loja" ${sel === 'loja' ? 'selected' : ''}>Conta só no total da loja (ex.: balcão)</option><option value="ignorar" ${sel === 'ignorar' ? 'selected' : ''}>Não conta em nada</option></optgroup>`; };
-    const linhas = R.vendedores.map((v) => `<tr><td><b>${esc(v.nome)}</b><br><small style="color:var(--suave)">código ${esc(v.codigo)}${V[v.codigo] ? ' · já vinculado' : ' · <b style="color:var(--alerta-fg)">confira</b>'}</small></td><td class="r">${v.notas}</td><td class="r">${brl(v.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${v.devol ? brl(v.devol) : '—'}</td><td class="r"><b>${brl(v.liquido)}</b></td><td class="r">${temCom ? brl(v.comissao) : '—'}</td><td style="min-width:220px"><select class="inp" data-cod="${esc(v.codigo)}" aria-label="Quem é ${esc(v.nome)} no sistema">${opcoes(v.codigo, v.nome)}</select></td></tr>`).join('');
+    const linhas = R.vendedores.map((v) => `<tr><td><b>${esc(v.nome)}</b><br><small style="color:var(--suave)">código ${esc(v.codigo)}${V[v.codigo] ? ' · já vinculado' : ' · <b style="color:var(--alerta-fg)">confira</b>'}</small></td><td class="r">${v.notas}</td><td class="r">${brl(v.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${v.devol ? brl(v.devol) : '—'}</td><td class="r"><b>${brl(v.liquido)}</b></td><td class="r">${temCom ? brl(v.comissao) : '—'}${LQ ? `<br><small style="color:var(--suave)">Órix ${brl(v.comissao_orix)}</small>` : ''}</td><td style="min-width:220px"><select class="inp" data-cod="${esc(v.codigo)}" aria-label="Quem é ${esc(v.nome)} no sistema">${opcoes(v.codigo, v.nome)}</select></td></tr>`).join('');
     const unidSel = () => document.getElementById('im-unid').value;
     const mesInteiro = R.periodo === `${dataBR(R.mes)} a ${dataBR(fimMes(R.mes))}`;
-    res.innerHTML = `${LQ && !mesInteiro ? `<div class="aviso laranja">${ic('info')}<div><b>Atenção: este arquivo de liquidados não é do mês inteiro (${esc(R.periodo)}).</b> O certo é gerar de ${dataBR(R.mes)} a ${dataBR(fimMes(R.mes))}. Se continuar, notas pagas em parcelas podem ficar com valor errado.</div></div>` : ''}${mm.status === 'fechado' ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(R.mes)} está fechado no sistema.</b> Para importar, reabra o mês em Relatórios e fechamento.</div></div>` : ''}
+    const avisoRegra = LQ && R.semRegra ? `<div class="aviso amarelo">${ic('info')}<div><b>${R.semRegra} itens (${brl(R.semRegraValor)}) não têm faixa na Tabela de comissão</b> e ficaram com comissão zero. Confira os "Pontos para revisar" em <a href="#/tabela">Tabela de comissão</a> e importe de novo.</div></div>` : '';
+    res.innerHTML = `${avisoRegra}${LQ && !mesInteiro ? `<div class="aviso laranja">${ic('info')}<div><b>Atenção: este arquivo de liquidados não é do mês inteiro (${esc(R.periodo)}).</b> O certo é gerar de ${dataBR(R.mes)} a ${dataBR(fimMes(R.mes))}. Se continuar, notas pagas em parcelas podem ficar com valor errado.</div></div>` : ''}${mm.status === 'fechado' ? `<div class="aviso laranja">${ic('lock')}<div><b>${mesLabel(R.mes)} está fechado no sistema.</b> Para importar, reabra o mês em Relatórios e fechamento.</div></div>` : ''}
 ${imps.length ? `<div class="aviso amarelo">${ic('info')}<div>${LQ ? 'Liquidados já importados' : 'Faturamento já importado'} em ${mesLabel(R.mes)}: ${imps.map((i) => `${curtoUnid(i.unidade)} em ${new Date(i.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} (${esc(i.periodo || '')})`).join(' · ')}. As notas deste arquivo serão somadas às que já estão; as repetidas são atualizadas, sem duplicar.</div></div>` : ''}
 <div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('cal')}</span>Mês</div><div class="val" style="font-size:26px">${mesLabel(R.mes)}</div><small>${esc(R.periodo)}</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('trend')}</span>${LQ ? 'Recebido pela loja' : 'Total da loja'}</div><div class="val">${brl(R.total)}</div><small>${LQ ? 'liquidado no período' : 'vendas − devoluções'}, ${R.notas.length} notas</small></div>
-<div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>Comissão</div><div class="val">${temCom ? brl(R.vendedores.reduce((a, v) => a + v.comissao, 0)) : 'zerada'}</div><small>${LQ ? 'sobre o liquidado: substitui a comissão lançada de cada vendedor' : 'informativo: a comissão é calculada só sobre os liquidados'}</small></div></div>
+<div class="card pad kpi"><div class="rot"><span class="ico">${ic('coin')}</span>${LQ ? 'Comissão (Tabela)' : 'Comissão'}</div><div class="val">${LQ ? brl(R.vendedores.reduce((a, v) => a + v.comissao, 0)) : temCom ? brl(R.vendedores.reduce((a, v) => a + v.comissao, 0)) : 'zerada'}</div><small>${LQ ? `pela Tabela de comissão · Órix calculou ${brl(R.vendedores.reduce((a, v) => a + v.comissao_orix, 0))}` : 'informativo: a comissão é calculada só sobre os liquidados'}</small></div></div>
 <div class="card" style="margin-bottom:16px"><div class="pad"><h2 style="font-size:23px">Quem é quem</h2><small style="color:var(--suave)">Confira a pessoa de cada código do Órix. Fica salvo para as próximas importações.</small></div>
 <div class="tab-wrap"><table><thead><tr><th>Vendedor no Órix</th><th class="r">Notas</th><th class="r">Vendas</th><th class="r">Devoluções</th><th class="r">${LQ ? 'Recebido' : 'Vendido'}</th><th class="r">Comissão</th><th>No sistema</th></tr></thead><tbody>${linhas}</tbody>
 <tfoot><tr><td>Total</td><td class="r">${R.vendedores.reduce((a, v) => a + v.notas, 0)}</td><td class="r">${brl(R.vendedores.reduce((a, v) => a + v.vendas, 0))}</td><td class="r">${brl(R.vendedores.reduce((a, v) => a + v.devol, 0))}</td><td class="r">${brl(R.total)}</td><td></td><td></td></tr></tfoot></table></div></div>
@@ -879,7 +906,7 @@ async function vVendas() {
   let notas = [];
   if (fc) { for (let de = 0; ; de += 1000) { let qq = sb.from('vendas_notas').select('*').eq('mes', S.mes).eq('tipo', vt).eq('codigo', fc).order('data').order('nota').range(de, de + 999); if (fu) qq = qq.eq('unidade', fu);
       const pg = await q(qq); notas = notas.concat(pg); if (pg.length < 1000) break; } }
-  const rows = lin.map((r) => `<tr data-vc="${esc(r.codigo)}" style="cursor:pointer"><td><b>${esc(nomeV(r))}</b>${chipT(r)}<br><small style="color:var(--suave)">${esc(r.codigo)} · ${esc(r.nome)}</small></td><td>${curtoUnid(r.unidade)}</td><td class="r">${r.notas}</td><td class="r">${brl(r.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${Number(r.devolucoes) ? brl(r.devolucoes) : '—'}</td><td class="r"><b>${brl(r.liquido)}</b></td><td class="r verde">${Number(r.comissao) ? brl(r.comissao) : '—'}</td></tr>`).join('');
+  const rows = lin.map((r) => `<tr data-vc="${esc(r.codigo)}" style="cursor:pointer"><td><b>${esc(nomeV(r))}</b>${chipT(r)}<br><small style="color:var(--suave)">${esc(r.codigo)} · ${esc(r.nome)}</small></td><td>${curtoUnid(r.unidade)}</td><td class="r">${r.notas}</td><td class="r">${brl(r.vendas)}</td><td class="r" style="color:var(--alerta-fg)">${Number(r.devolucoes) ? brl(r.devolucoes) : '—'}</td><td class="r"><b>${brl(r.liquido)}</b></td><td class="r verde">${Number(r.comissao) ? brl(r.comissao) : '—'}${LQ && r.comissao_orix != null ? `<br><small style="color:var(--suave)">Órix ${brl(r.comissao_orix)}</small>` : ''}</td></tr>`).join('');
   const mrows = lin.map((r) => `<a class="lin" data-vc="${esc(r.codigo)}" href="#/vendas" style="text-decoration:none"><div class="t"><b>${esc(nomeV(r))}</b><small>${curtoUnid(r.unidade)} · ${r.notas} notas${Number(r.devolucoes) ? ' · devol. ' + brl(r.devolucoes) : ''}</small></div><div class="v"><b>${brl(r.liquido)}</b><small>${Number(r.comissao) ? 'com. ' + brl(r.comissao) : ''}</small></div></a>`).join('');
   const nrows = notas.map((n) => `<tr><td>${dataBR(n.data)}</td><td>${esc([n.especie, n.serie].filter(Boolean).join(' '))} ${esc(n.nota)}${n.devolucao ? ' <span class="chip al">devolução</span>' : ''}</td><td style="white-space:normal;min-width:180px">${esc(n.cliente || '')}</td><td>${dataBR(n.vencimento)}</td>${fu ? '' : `<td>${curtoUnid(n.unidade)}</td>`}<td class="r" style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</td><td class="r">${Number(n.comissao) ? brl(n.comissao) : '—'}</td></tr>`).join('');
   const nmrows = notas.map((n) => `<div class="lin"><div class="t"><b>${esc(n.cliente || '—')}</b><small>${dataBR(n.data)} · nota ${esc(n.nota)}${n.devolucao ? ' · devolução' : ''}</small></div><div class="v"><b style="${n.devolucao ? 'color:var(--alerta-fg)' : ''}">${brl(n.valor)}</b></div></div>`).join('');
@@ -944,7 +971,7 @@ ${al.length ? `<div class="tc-al">${al.map((x) => `<div>⚠ ${esc(x[1])}</div>`)
 ${g.obs ? `<div class="tc-obs">📝 ${esc(g.obs)}</div>` : ''}
 <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn sec" data-ed-g="${g.codigo}" style="min-height:38px">${ic('edit', 16)} Editar</button></div></div></div>`; };
   const ordem = grupos.slice().sort((a, b) => (a.codigo === '00000') - (b.codigo === '00000') || maxG(b.codigo) - maxG(a.codigo) || a.nome.localeCompare(b.nome));
-  shell('tabela', `${topo('Tabela de comissão', 'Percentual do vendedor por grupo de produto, conforme o desconto dado. Para revisar e planejar: mudar aqui não muda o Órix.', `<label class="btn sec" style="cursor:pointer">${ic('plus', 18)} Importar tabela do Órix<input type="file" id="tc-arq" accept=".xlsx" hidden></label>`, false)}
+  shell('tabela', `${topo('Tabela de comissão', 'Percentual do vendedor por grupo de produto, conforme o desconto dado. É esta tabela que calcula a comissão: depois de mudar, importe os liquidados do mês de novo para recalcular.', `<label class="btn sec" style="cursor:pointer">${ic('plus', 18)} Importar tabela do Órix<input type="file" id="tc-arq" accept=".xlsx" hidden></label>`, false)}
 ${!faixas.length ? `<div class="card vazio">A tabela ainda está vazia. Clique em <b>Importar tabela do Órix</b> e escolha a planilha da tabela de comissão.</div>` : `
 <div class="grid"><div class="card pad kpi"><div class="rot"><span class="ico">${ic('shop')}</span>Grupos com regra</div><div class="val">${comRegra.length}</div><small>${semRegra.length} sem regra própria</small></div>
 <div class="card pad kpi"><div class="rot"><span class="ico">${ic('chart')}</span>Faixas</div><div class="val">${faixas.length}</div><small>regras de desconto cadastradas</small></div>
