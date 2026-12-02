@@ -295,3 +295,5 @@ tr[data-vg]:hover td{background:#F3F7EF}
 .bv-v small{display:block;font-weight:400;color:var(--suave);font-size:12px}
 .fp-tip{position:fixed;z-index:50;max-width:330px;background:#1F1A14;color:#fff;font-size:12.5px;line-height:1.45;padding:8px 10px;border-radius:8px;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.2)}
 @media (max-width:700px){.bv{grid-template-columns:100px 1fr 96px}}
+.fp-cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.fp-cards .val{font-size:24px}
