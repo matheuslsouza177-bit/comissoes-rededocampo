@@ -329,3 +329,7 @@ tr[data-vg]:hover td{background:#F3F7EF}
 .dd-det summary::before{content:'▸';color:var(--g700);font-size:18px}
 .dd-det[open] summary::before{content:'▾'}
 .dd-det summary::-webkit-details-marker{display:none}
+.fp-formas{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.fp-formas .chip-btn{display:inline-flex;align-items:center;gap:6px}
+.fp-formas .chip-btn i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.fp-l:hover{background:#FAF8F2}
